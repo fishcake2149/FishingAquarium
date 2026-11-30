@@ -2,6 +2,93 @@ const { test, expect } = require('@playwright/test');
 
 const SAVE_KEY = 'fishingAquarium_v31';
 
+test('빈 마을을 만들고 타일과 개별 주택 내부를 저장한다',async({page},info)=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.on('dialog',dialog=>dialog.accept());
+  await page.locator('#newMap').click();
+  await expect(page.locator('#objects button')).toHaveCount(0);
+  await expect(page.locator('#warnings')).toContainText('필수 배치 누락');
+  await page.locator('#cols').fill('32');await page.locator('#cols').press('Tab');
+  await page.locator('#rows').fill('24');await page.locator('#rows').press('Tab');
+  await page.locator('#fit').click();
+  const canvas=page.locator('#canvas');
+  await page.locator('#tileTool').selectOption('rect');
+  await page.locator('#tileKind').selectOption('mid');
+  const b=await canvas.boundingBox();
+  await page.mouse.move(b.x+260,b.y+180);await page.mouse.down();
+  await page.mouse.move(b.x+400,b.y+300,{steps:6});await page.mouse.up();
+  await page.locator('#palette').getByRole('button',{name:'작은 주택',exact:true}).click();
+  await canvas.click({position:{x:160,y:130}});
+  await page.locator('#save').click();
+  await page.screenshot({path:info.outputPath('free-village.png')});
+  await page.locator('#room').click();
+  await page.locator('#cols').fill('16');await page.locator('#cols').press('Tab');
+  await page.locator('#fit').click();
+  await page.locator('#palette').getByRole('button',{name:'벤치',exact:true}).click();
+  await canvas.click({position:{x:150,y:160}});
+  await page.locator('#save').click();
+  await page.screenshot({path:info.outputPath('house-interior.png')});
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village);
+  expect(saved).toMatchObject({blank:true,width:1024,height:768});
+  expect(Object.values(saved.tiles).filter(t=>t==='mid').length).toBeGreaterThan(8);
+  expect(saved.objects[0].room.width).toBe(512);
+  expect(saved.objects[0].room.objects[0].asset).toBe('bench');
+  await page.locator('#preset').click();
+  await expect(page.locator('#objects button').first()).toBeVisible();
+});
+
+test('새 마을의 주택에 들어갔다가 원래 문 앞으로 돌아온다',async({page})=>{
+  await seedFreeMap(page,{spawn:{x:240,y:452},house:true});
+  await page.goto('/prototype/v3/?map=draft&start=village');
+  const canvas=page.locator('#worldCanvas');
+  await canvas.click({position:{x:240,y:330}});
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('home');
+  await canvas.click({position:{x:256,y:286}});
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+});
+
+test('직접 칠한 새 호수에서 기존 낚시 미니게임이 시작된다',async({page})=>{
+  await seedFreeMap(page,{spawn:{x:224,y:480},lake:true});
+  await page.goto('/prototype/v3/?map=draft&start=village');
+  await page.keyboard.down('KeyD');await page.waitForTimeout(100);await page.keyboard.up('KeyD');
+  await page.locator('#worldCanvas').hover({position:{x:640,y:360}});
+  await page.mouse.down();
+  await expect(page.locator('#castDepthHint')).toHaveText(/.+ · .+/);
+  await page.mouse.up();
+  await expect(page.locator('#fishingOverlay')).toBeVisible({timeout:6000});
+});
+
+test('새 마을에 배치한 실제 상점과 변경된 내부를 연결한다',async({page})=>{
+  await page.addInitScript(()=>{
+    const map={version:1,scenes:{
+      village:{blank:true,width:1024,height:768,tiles:{},objects:[
+        {id:'spawn:player',x:240,y:452,w:24,h:32},
+        {id:'building:shop',asset:'shop',x:192,y:320,w:96,h:96,collision:{x:0,y:0,w:96,h:96}}
+      ]},
+      aquarium:{width:1472,height:864,objects:[]},
+      shop:{width:896,height:640,objects:[{id:'fixture:exit',asset:'exit',x:352,y:544,w:96,h:64}]}
+    }};
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify(map));
+  });
+  await page.goto('/prototype/v3/?map=draft&start=village');
+  const canvas=page.locator('#worldCanvas');
+  await canvas.click({position:{x:240,y:340}});
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('shop');
+  await canvas.click({position:{x:400,y:550}});
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+});
+
+async function seedFreeMap(page,{spawn,house,lake}){
+  await page.addInitScript(({spawn,house,lake})=>{
+    const objects=[{id:'spawn:player',...spawn,w:24,h:32}];
+    if(house)objects.push({id:'custom:house-1',asset:'house-small',x:192,y:320,w:96,h:96,room:{width:512,height:320,objects:[]},collision:{x:0,y:0,w:96,h:96}});
+    const tiles={};
+    if(lake)for(let x=9;x<20;x++)for(let y=11;y<20;y++)tiles[x+','+y]='mid';
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{village:{blank:true,width:1024,height:768,objects,tiles},aquarium:{width:1472,height:864,objects:[]}}}));
+  },{spawn,house,lake});
+}
+
 test('맵 에디터에서 배치, 드래그, 리사이즈, 복제, 삭제, 이력과 저장을 검증한다', async ({page},testInfo)=>{
   await page.goto('/editor/');
   await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
@@ -26,6 +113,7 @@ test('맵 에디터에서 배치, 드래그, 리사이즈, 복제, 삭제, 이�
   await expect(w).toHaveValue('96');
   await page.locator('#duplicate').click();
   await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(2);
+  page.once('dialog',dialog=>dialog.accept());
   await page.locator('#delete').click();
   await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(1);
   await page.locator('#undo').click();
