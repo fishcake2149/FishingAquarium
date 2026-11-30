@@ -3,6 +3,7 @@
 
 const {TILE,CONFIG,BAR_ACCEL,WEATHER,DEPTH,SPECIES,ITEMS,RODS,BOBBERS,BUILD_DEFS}=window.FishingAquariumData;
 const RULES=window.FishingAquariumRules;
+const FISHING=window.FishingAquariumFishing;
 
 const shell=document.getElementById('gameShell');
 const canvas=document.getElementById('worldCanvas');
@@ -24,8 +25,6 @@ const rect=(x,y,w,h)=>({x,y,w,h});
 const rectHit=(a,b)=>!(a.x+a.w<=b.x||a.x>=b.x+b.w||a.y+a.h<=b.y||a.y>=b.y+b.h);
 const rectContains=(r,x,y,p=0)=>x>=r.x-p&&x<=r.x+r.w+p&&y>=r.y-p&&y<=r.y+r.h+p;
 function circleRectHit(x,y,r,rc){const qx=clamp(x,rc.x,rc.x+rc.w),qy=clamp(y,rc.y,rc.y+rc.h);return(x-qx)**2+(y-qy)**2<r*r}
-const normalizeAngle=a=>((a%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
-function angleDiff(a,b){let d=Math.abs(normalizeAngle(a)-normalizeAngle(b));return Math.min(d,Math.PI*2-d)}
 const weightedChoice=entries=>RULES.weightedChoice(entries);
 function seeded(seed){let s=seed>>>0;return()=>((s=(s*1664525+1013904223)>>>0)/4294967296)}
 function fmtTime(m){m=((Math.floor(m)%1440)+1440)%1440;return`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`}
@@ -39,9 +38,11 @@ function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':
 
 function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:7*TILE,y:15*TILE,dir:'right'},inventory:{capacity:9,fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
 let state=defaultState();
-function normalizeState(s){const d=defaultState();state={...d,...s,version:CONFIG.saveVersion,player:{...d.player,...s.player},inventory:{...d.inventory,...s.inventory,fish:{...(s.inventory?.fish||{})},items:{...d.inventory.items,...(s.inventory?.items||{})}},equipment:{...d.equipment,...s.equipment,ownedRods:{...d.equipment.ownedRods,...(s.equipment?.ownedRods||{})}},aquarium:{...d.aquarium,...s.aquarium,displayed:{...(s.aquarium?.displayed||{})}},story:{...d.story,...s.story},buildInventory:{...d.buildInventory,...s.buildInventory},placed:Array.isArray(s.placed)?s.placed:[],stats:{...d.stats,...s.stats},codex:{...(s.codex||{})}};if(!Number.isFinite(state.absoluteMinutes))state.absoluteMinutes=(Math.max(1,Number(state.day)||1)-1)*1440+(Number(state.minute)||480);state.day=Math.floor(state.absoluteMinutes/1440)+1;state.minute=((state.absoluteMinutes%1440)+1440)%1440;if(!['village','aquarium','shop'].includes(state.scene))state.scene='village';for(const p of state.placed){if(!p.uid)p.uid=`p${uidCounter++}`;if(!p.fish)p.fish={}}}
-function loadGame(){try{const raw=localStorage.getItem(CONFIG.saveKey);if(raw)normalizeState(JSON.parse(raw));else{const old=localStorage.getItem(CONFIG.legacyV3Key);normalizeState(old?JSON.parse(old):defaultState())}}catch(e){console.warn('save load failed',e);normalizeState(defaultState())}if(state.scene!=='village')state.scene='village';if(!isPositionFree(state.player.x,state.player.y,10)){state.player.x=7*TILE;state.player.y=15*TILE}}
-function saveGame(){try{localStorage.setItem(CONFIG.saveKey,JSON.stringify(state))}catch(e){console.warn('save failed',e)}}
+const SAVE_SYSTEM=window.FishingAquariumSaveSystem.createSaveSystem({config:CONFIG,species:SPECIES,items:ITEMS,rods:RODS,bobbers:BOBBERS,buildDefs:BUILD_DEFS,defaultState,storage:localStorage,notify:message=>showToast(message,4)});
+let lastLoadReport=null;
+function normalizeState(source){const normalized=SAVE_SYSTEM.normalize(source);state=normalized.state;return normalized.report}
+function loadGame(){const loaded=SAVE_SYSTEM.load();state=loaded.state;lastLoadReport=loaded.report;if(state.scene!=='village')state.scene='village';if(!isPositionFree(state.player.x,state.player.y,10)){state.player.x=7*TILE;state.player.y=15*TILE;lastLoadReport.recovered=true;lastLoadReport.issues.push('player: blocked position repaired')}}
+function saveGame(){return SAVE_SYSTEM.save(state).ok}
 
 // --- Larger pond village world ------------------------------------------------
 const pond={cx:70*TILE,cy:54*TILE,rx:23*TILE,ry:13*TILE};
@@ -188,39 +189,16 @@ function releaseCast(){if(cast.mode!=='charging')return;dom.castGauge.classList.
 function resetCast(){cast={mode:'idle',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0};dom.castGauge.classList.add('hidden')}
 const speciesEligible=(species,depth)=>RULES.speciesEligible(species,depth,state.weather,state.minute);
 const chooseBite=depth=>RULES.chooseBite({depth,weather:state.weather,minute:state.minute,bait:state.equipment.bait});
-function pattern(s){const base={speed:.58+s.difficulty*.1,turn:1.1+s.difficulty*.18,burst:0,rest:0};switch(s.pattern){case'minnow':return{...base,speed:.72,turn:2.1};case'crucian':return{...base,speed:.56,turn:.82};case'loach':return{...base,speed:.58,turn:1.15,burst:.38,rest:1};case'snail':return{...base,speed:.14,turn:.24};case'waterBug':return{...base,speed:.54,turn:1.25,burst:.5};case'frog':return{...base,speed:.44,turn:.7,burst:1.1,rest:.85};case'carp':return{...base,speed:.61,turn:.74,burst:.72};case'shrimp':return{...base,speed:.54,turn:1.1,burst:1.08};case'beetle':return{...base,speed:.7,turn:1.3,rest:.4};case'goldfish':return{...base,speed:.64,turn:1.68};case'salamander':return{...base,speed:.56,turn:.98,burst:1.02};case'softshell':return{...base,speed:.36,turn:.5,burst:.68};case'snakehead':return{...base,speed:.5,turn:.65,burst:1.5};case'bullhead':return{...base,speed:.46,turn:.75,burst:1.38};default:return base}}
 function startFishing(s){
   const rod=RODS[state.equipment.rod]?.barMult||1,bait=state.equipment.bait==='wideBait'?1.2:1;
-  const legacyZone=s.difficulty<=1?.60:s.difficulty===2?.58:.56;
-  const base=pattern(s).speed;
-  fishing={species:s,barAngle:0,barSpeed:-BAR_ACCEL.releaseStartSpeed,fishAngle:Math.random()*Math.PI*2,fishVel:(Math.random()<.5?-1:1)*base,fishTarget:0,gauge:50,zone:clamp(legacyZone*rod*bait,.42,1.20),ice:0,result:null,resultTimer:0};
-  fishing.fishTarget=fishing.fishVel;
+  fishing=FISHING.createSession({species:s,rodMultiplier:rod,baitMultiplier:bait,barAcceleration:BAR_ACCEL});
   cast.mode='bite';dom.fishingSpecies.textContent=s.name;dom.fishingDifficulty.textContent=`난이도 ${s.difficulty}`;dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;canvas.style.filter='blur(5px) brightness(.72)';dom.fishingOverlay.classList.remove('hidden')
 }
 function updateFishing(dt){
   if(!fishing)return;if(fishing.result){fishing.resultTimer-=dt;if(fishing.resultTimer<=0)finishFishing();return}
-  const hold=input.pointerDown;
-  if(hold){
-    if(fishing.barSpeed<0)fishing.barSpeed=Math.min(0,fishing.barSpeed+BAR_ACCEL.pressTurnAccel*dt);
-    else if(fishing.barSpeed<BAR_ACCEL.pressStartSpeed)fishing.barSpeed=Math.min(BAR_ACCEL.pressStartSpeed,fishing.barSpeed+BAR_ACCEL.pressTurnAccel*dt);
-    else fishing.barSpeed=Math.min(BAR_ACCEL.maxSpeed,fishing.barSpeed+BAR_ACCEL.pressHoldAccel*dt);
-  }else{
-    if(fishing.barSpeed>0)fishing.barSpeed=Math.max(0,fishing.barSpeed-BAR_ACCEL.releaseTurnAccel*dt);
-    else if(fishing.barSpeed>-BAR_ACCEL.releaseStartSpeed)fishing.barSpeed=Math.max(-BAR_ACCEL.releaseStartSpeed,fishing.barSpeed-BAR_ACCEL.releaseTurnAccel*dt);
-    else fishing.barSpeed=Math.max(-BAR_ACCEL.maxSpeed,fishing.barSpeed-BAR_ACCEL.releaseHoldAccel*dt);
-  }
-  fishing.barAngle=normalizeAngle(fishing.barAngle+fishing.barSpeed*dt);
-  const frames=dt*60;
-  const reverseChance=1-Math.pow(1-.010,frames),varyChance=1-Math.pow(1-.013,frames);
-  if(Math.random()<reverseChance)fishing.fishTarget*=-1;
-  if(Math.random()<varyChance){const base=Math.max(.006*60,Math.abs(fishing.fishTarget));const varied=Math.min(.033*60,Math.max(.006*60,base+(Math.random()-.5)*(.010*60)));fishing.fishTarget=Math.sign(fishing.fishTarget||1)*varied}
-  fishing.fishTarget=clamp(fishing.fishTarget,-.033*60,.033*60);
-  const inertia=1-Math.pow(1-.085,frames);fishing.fishVel+=(fishing.fishTarget-fishing.fishVel)*inertia;
-  const slow=fishing.ice>0?.32:1;if(fishing.ice>0)fishing.ice=Math.max(0,fishing.ice-dt);
-  fishing.fishAngle=normalizeAngle(fishing.fishAngle+fishing.fishVel*slow*dt);
-  const inside=angleDiff(fishing.barAngle+fishing.zone/2,fishing.fishAngle)<fishing.zone/2;
-  fishing.gauge=RULES.catchGaugeAfter(fishing.gauge,inside,dt);dom.catchFill.style.width=`${fishing.gauge}%`;
-  if(fishing.gauge>=100)resolveFishing(true);else if(fishing.gauge<=0)resolveFishing(false)
+  const outcome=FISHING.updateSession(fishing,{dt,hold:input.pointerDown,barAcceleration:BAR_ACCEL,catchGaugeAfter:RULES.catchGaugeAfter});
+  dom.catchFill.style.width=`${fishing.gauge}%`;
+  if(outcome==='success')resolveFishing(true);else if(outcome==='failure')resolveFishing(false)
 }
 function useIceBomb(){if(!fishing||fishing.ice>0||itemCount('iceBomb')<=0)return;removeItem('iceBomb',1);fishing.ice=3;dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;saveGame()}
 function resolveFishing(ok){if(!fishing||fishing.result)return;const s=fishing.species,size=ok?fishSize(s.id):null,outcome=RULES.resolveFishingOutcome(ok,bagSpaceFor('fish',s.id));if(outcome==='caught'){addFish(s.id,1);const rec=recordCatch(s.id,size);fishing.result={ok:true,size,record:rec};if(state.story.stage===1)state.story.stage=2;showToast(rec?`★ 신기록! ${s.name} ${size.toFixed(1)}cm`:`잡았다! ${s.name} ${size.toFixed(1)}cm`)}else if(outcome==='full'){fishing.result={ok:false,full:true};showToast('가방이 가득 찼습니다.')}else{fishing.result={ok:false};showToast('놓쳤다!')}fishing.resultTimer=1.15;saveGame();refreshHud(true)}
@@ -390,7 +368,11 @@ const rain=Array.from({length:130},()=>({x:Math.random()*1600,y:Math.random()*90
 function updateRain(dt){if(state.weather!=='rain')return;for(const r of rain){r.y+=r.s*dt;r.x-=r.s*.22*dt;if(r.y>VIEW.h+20||r.x<-20){r.y=-20;r.x=Math.random()*VIEW.w+80}}}
 function drawWeather(){if(state.weather==='rain'){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}else if(state.weather==='cloudy'){ctx.fillStyle='rgba(210,218,206,.05)';ctx.fillRect(0,0,VIEW.w,VIEW.h)}}
 function drawFishingOverlay(){if(!fishing)return;const W=fishingCanvas.width,H=fishingCanvas.height,cx=W/2,cy=H/2,R=174;fctx.clearRect(0,0,W,H);fctx.fillStyle='#10282ee8';fctx.beginPath();fctx.arc(cx,cy,R+62,0,Math.PI*2);fctx.fill();fctx.strokeStyle='#d9bd73';fctx.lineWidth=5;fctx.stroke();fctx.strokeStyle='#365960';fctx.lineWidth=27;fctx.beginPath();fctx.arc(cx,cy,R,0,Math.PI*2);fctx.stroke();fctx.strokeStyle='#f0cf70';fctx.lineWidth=31;fctx.lineCap='round';fctx.beginPath();fctx.arc(cx,cy,R,fishing.barAngle-fishing.zone/2,fishing.barAngle+fishing.zone/2);fctx.stroke();const x=cx+Math.cos(fishing.fishAngle)*R,y=cy+Math.sin(fishing.fishAngle)*R;fctx.save();fctx.translate(x,y);fctx.rotate(fishing.fishAngle+Math.PI/2);fctx.fillStyle=fishing.species.rarity==='고급'?'#76ccd7':'#e5b75f';fctx.fillRect(-13,-7,26,14);fctx.beginPath();fctx.moveTo(-13,0);fctx.lineTo(-23,-11);fctx.lineTo(-23,11);fctx.closePath();fctx.fill();fctx.restore();fctx.fillStyle='#fff0c7';fctx.font='18px monospace';fctx.textAlign='center';fctx.fillText(fishing.result?(fishing.result.ok?'CATCH!':'MISS!'):'360° CATCH',cx,cy+6);fctx.font='11px monospace';fctx.fillStyle='#c3ddd7';fctx.fillText(`${DEPTH[cast.depth]?.label||''} · ${currentWeather().name} · ${isNight()?'밤':'낮'}`,cx,cy+31)}
-function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);if(state.scene==='village')drawVillage();else if(state.scene==='shop')drawShop();else drawAquarium();drawBuildGhost();drawLighting();drawWeather();drawFishingOverlay()}
+const VILLAGE_RENDERER=window.FishingAquariumScenes.createVillageRenderer(drawVillage);
+const SHOP_RENDERER=window.FishingAquariumScenes.createShopRenderer(drawShop);
+const AQUARIUM_RENDERER=window.FishingAquariumScenes.createAquariumRenderer(drawAquarium);
+const SCENE_RENDERERS=window.FishingAquariumScenes.createSceneRendererRegistry({village:VILLAGE_RENDERER.render,shop:SHOP_RENDERER.render,aquarium:AQUARIUM_RENDERER.render});
+function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();drawWeather();drawFishingOverlay()}
 
 function resizeViewport(){const r=shell.getBoundingClientRect(),aspect=clamp(r.width/Math.max(1,r.height),CONFIG.minAspect,CONFIG.maxAspect);VIEW.h=CONFIG.baseH;VIEW.w=Math.round(VIEW.h*aspect);canvas.width=VIEW.w;canvas.height=VIEW.h;ctx.imageSmoothingEnabled=false}
 function updateCamera(dt){const s=sceneSize(),tx=clamp(state.player.x-VIEW.w/2,0,Math.max(0,s.w-VIEW.w)),ty=clamp(state.player.y-VIEW.h/2,0,Math.max(0,s.h-VIEW.h)),t=1-Math.exp(-7*dt);camera.x=lerp(camera.x,tx,t);camera.y=lerp(camera.y,ty,t)}
@@ -411,6 +393,7 @@ dom.buildButton.addEventListener('click',openBuildMenu);dom.rotateBuild.addEvent
 dom.resetButton.addEventListener('click',()=>{if(!confirm('낚시 아쿠아리움 v3.1 저장 데이터를 초기화할까요?'))return;localStorage.removeItem(CONFIG.saveKey);normalizeState(defaultState());npcs.splice(0,npcs.length,...npcDefs.map(d=>({...d,path:[],pathIndex:0,repath:Math.random()*2,dir:'down',moving:false})));camera.x=camera.y=0;saveGame();showToast('저장 데이터를 초기화했습니다.');refreshHud(true)});
 window.addEventListener('beforeunload',saveGame);window.addEventListener('resize',()=>{resizeViewport();updateCamera(1)});
 
-loadGame();resizeViewport();refreshHud(true);showToast('연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용');canvas.focus({preventScroll:true});
+window.FishingAquariumDebug=Object.freeze({fishingSnapshot:()=>FISHING.snapshot(fishing),saveStatus:()=>lastLoadReport?{source:lastLoadReport.source,recovered:lastLoadReport.recovered,migrated:lastLoadReport.migrated,issues:[...lastLoadReport.issues]}:null,viewport:()=>({width:VIEW.w,height:VIEW.h,scene:state.scene})});
+loadGame();resizeViewport();refreshHud(true);showToast(lastLoadReport?.recovered?'저장 데이터를 복구했습니다. 자세한 내용은 개발자 콘솔을 확인하세요.':'연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용',lastLoadReport?.recovered?4:2.2);canvas.focus({preventScroll:true});
 let last=performance.now(),acc=0;function frame(now){const delta=Math.min(CONFIG.maxFrameDelta,Math.max(0,(now-last)/1000));last=now;acc+=delta;let steps=0;while(acc>=CONFIG.fixedStep&&steps<10){fixedUpdate(CONFIG.fixedStep);acc-=CONFIG.fixedStep;steps++}if(steps>=10)acc=0;render();requestAnimationFrame(frame)}requestAnimationFrame(frame);
 })();
