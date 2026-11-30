@@ -5,20 +5,24 @@
   const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
   const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
   const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
+  for(const [i,id] of map.houses.entries()){
+    labels[id]=['작은 주택','일반 주택','큰 주택','목조 주택'][i];
+    frames[id]=[[96,96],[128,96],[160,128],[128,128]][i];
+  }
   const images=new Map();
   const canvas=$('canvas'),ctx=canvas.getContext('2d');
-  let baseline,draft,scene='village',undo=[],redo=[],selected=new Set(),mode='select',asset=null,drag=null;
+  let baseline,draft,scene='village',houseId=null,undo=[],redo=[],selected=new Set(),mode='select',asset=null,drag=null;
   let view={x:16,y:16,scale:1};
   const clone=structuredClone;
   const say=value=>{$('status').textContent=value;};
-  const current=()=>draft.scenes[scene];
+  const current=()=> (houseId&&draft.scenes.village.objects.find(o=>o.id===houseId)?.room)||draft.scenes[scene];
   const byId=id=>current().objects.find(o=>o.id===id);
   function objects(){
     const edits=new Map(current().objects.map(o=>[o.id,o]));
-    return [...baseline.scenes[scene].objects.map(o=>edits.get(o.id)||o),...current().objects.filter(o=>o.id.startsWith('custom:'))].filter(o=>!o.removed);
+    return (houseId||current().blank?current().objects:[...baseline.scenes[scene].objects.map(o=>edits.get(o.id)||o),...current().objects.filter(o=>o.id.startsWith('custom:'))]).filter(o=>!o.removed);
   }
   const active=()=>objects().filter(o=>selected.has(o.id));
-  const critical=id=>/^(spawn:|npc:|building:(aquarium|shop|workshop)$|fixture:(tank|exit|desk|wall-))/.test(id);
+  const critical=id=>/^(spawn:|npc:|fixture:(tank|exit|desk|wall-))/.test(id);
   const collision=o=>o.collision&&{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y};
   const contains=(o,p)=>p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h;
   const put=o=>{const index=current().objects.findIndex(v=>v.id===o.id);if(index<0)current().objects.push(o);else current().objects[index]=o;};
@@ -41,6 +45,10 @@
   }
   function refresh(){
     if(!draft)return;
+    if(!draft.scenes.shop&&baseline.scenes.shop){
+      const s=baseline.scenes.shop;draft.scenes.shop={width:s.width,height:s.height,objects:[]};
+    }
+    if(houseId&&!draft.scenes.village.objects.some(o=>o.id===houseId&&o.room&&!o.removed))houseId=null;
     const list=objects(), selection=active(), o=selection[0];
     const search=$('search').value.toLowerCase();
     $('objects').replaceChildren(...list.filter(o=>(name(o)+' '+o.id).toLowerCase().includes(search)).map(o=>{
@@ -48,6 +56,7 @@
       node.dataset.object=o.id;if(selected.has(o.id))node.className='primary';return node;
     }));
     $('mapWidth').value=current().width;$('mapHeight').value=current().height;
+    $('cols').value=current().width/32;$('rows').value=current().height/32;
     const panel=$('properties');panel.replaceChildren();
     if(o){
       const title=document.createElement('p');title.textContent=selection.length>1?selection.length+'개 선택':o.id;panel.append(title);
@@ -72,18 +81,40 @@
       }
     }
     $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+    $('room').disabled=!!houseId||!o?.room;$('outside').hidden=!houseId;
     $('duplicate').disabled=!selection.some(o=>o.asset);$('delete').disabled=!selection.some(o=>!critical(o.id));
     $('warnings').replaceChildren(...warnings(list).map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
     draw();
   }
   function warnings(list){
     const notes=[], blockers=list.map(collision).filter(Boolean);
+    if(current().blank)for(const id of map.required)if(!list.some(o=>o.id===id))notes.push('필수 배치 누락 · '+id);
     for(const o of list){
       if(o.x+o.w>current().width||o.y+o.h>current().height)notes.push(name(o)+' · 맵 경계 밖');
       if(o.id==='spawn:player'&&blockers.some(c=>contains(c,o)))notes.push('플레이어 시작점이 충돌 영역에 있습니다.');
       if(o.asset==='exit'||o.id==='building:aquarium'||o.id==='building:shop'||o.id==='fixture:tank'){
         const anchors=[.2,.5,.8].map(t=>({x:o.x+o.w*t,y:o.y+o.h+18}));
         if(anchors.every(p=>p.y>current().height||blockers.some(c=>contains(c,p))))notes.push(name(o)+' · 앞쪽 접근 공간을 확인하세요.');
+      }
+    }
+    if(current().blank){
+      const spawn=list.find(o=>o.id==='spawn:player');
+      if(spawn){
+        const cols=Math.floor(current().width/32),rows=Math.floor(current().height/32);
+        const startX=Math.floor(spawn.x/32),startY=Math.floor(spawn.y/32);
+        const walkable=(x,y)=>x>=0&&y>=0&&x<cols&&y<rows&&
+          !['near','mid','far'].includes(current().tiles?.[x+','+y])&&
+          !blockers.some(c=>contains(c,{x:x*32+16,y:y*32+16}));
+        const reached=new Set(),queue=[];
+        const visit=(x,y)=>{const key=x+','+y;if(!reached.has(key)&&walkable(x,y)){reached.add(key);queue.push([x,y]);}};
+        visit(startX,startY);
+        for(let i=0;i<queue.length;i++){
+          const [x,y]=queue[i];visit(x-1,y);visit(x+1,y);visit(x,y-1);visit(x,y+1);
+        }
+        for(const o of list.filter(o=>o.id==='building:aquarium'||o.id==='building:shop'||o.room)){
+          const x=Math.floor((o.x+o.w/2)/32),y=Math.floor((o.y+o.h+16)/32);
+          if(!reached.has(x+','+y))notes.push(name(o)+' · 시작점에서 출입구까지 통로를 확인하세요.');
+        }
       }
     }
     return notes.slice(0,30);
@@ -101,8 +132,8 @@
     ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#102319';ctx.fillRect(0,0,w,h);
     ctx.setTransform(view.scale,0,0,view.scale,view.x,view.y);
     ctx.imageSmoothingEnabled=false;
-    ctx.fillStyle=scene==='village'?'#719761':'#d7aa8d';ctx.fillRect(0,0,current().width,current().height);
-    if(scene==='village'){
+    ctx.fillStyle=scene==='village'&&!houseId?'#719761':'#d7aa8d';ctx.fillRect(0,0,current().width,current().height);
+    if(scene==='village'&&!houseId&&!current().blank){
       const terrain=baseline.terrain;
       ctx.fillStyle='#284e3a';ctx.fillRect(0,0,current().width,current().height);
       ctx.fillStyle='#719761';
@@ -113,9 +144,11 @@
         ctx.fillStyle=color;
         for(const key of keys){const [x,y]=key.split(',').map(Number);ctx.fillRect(x*32,y*32,32,32);}
       }
-      const {cx,cy,rx,ry}=terrain.pond;
-      ctx.fillStyle='#559eac';ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,2*Math.PI);ctx.fill();
+      const pond=objects().find(o=>o.id==='fixture:pond');
+      if(pond&&!current().hidePond){ctx.fillStyle='#559eac';ctx.beginPath();ctx.ellipse(pond.x+pond.w/2,pond.y+pond.h/2,pond.w/2,pond.h/2,0,0,2*Math.PI);ctx.fill();}
     }
+    if(scene==='village'&&!houseId)map.drawTiles(ctx,current());
+    if(houseId&&!objects().some(o=>o.asset==='exit')){ctx.fillStyle='#6a4830';ctx.fillRect(current().width/2-24,current().height-48,48,24);}
     if(view.scale>=.3){
       ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
       for(let x=0;x<=current().width;x+=32){ctx.moveTo(x,0);ctx.lineTo(x,current().height);}
@@ -125,7 +158,7 @@
     for(const o of objects().sort(order)){
       const img=images.get(o.asset);
       if(img?.complete&&img.naturalWidth)ctx.drawImage(img,o.x,o.y,o.w,o.h);
-      else{ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
+      else if(o.id!=='fixture:pond'){ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
       const c=collision(o);
       if(c&&$('showHit').checked){ctx.strokeStyle='#ff966b';ctx.lineWidth=1/view.scale;ctx.strokeRect(c.x,c.y,c.w,c.h);}
       if($('showZones').checked&&/^(building:|fixture:(tank|desk|exit)$)/.test(o.id)){
@@ -153,15 +186,40 @@
   function choose(id,multi){if(!multi)selected.clear();if(multi&&selected.has(id))selected.delete(id);else selected.add(id);refresh();}
   function tool(next){mode=next;asset=null;for(const id of ['select','hit','path'])$(id).classList.toggle('primary',id===next);}
   for(const id of ['select','hit','path'])$(id).onclick=()=>{tool(id);draw();};
+  function paint(a,b,kind){
+    const tiles=current().tiles??={};
+    const loX=Math.max(0,Math.floor(Math.min(a.x,b.x)/32)),loY=Math.max(0,Math.floor(Math.min(a.y,b.y)/32));
+    const hiX=Math.min(Math.ceil(current().width/32)-1,Math.floor(Math.max(a.x,b.x)/32));
+    const hiY=Math.min(Math.ceil(current().height/32)-1,Math.floor(Math.max(a.y,b.y)/32));
+    for(let y=loY;y<=hiY;y++)for(let x=loX;x<=hiX;x++)if(kind)tiles[x+','+y]=kind;else delete tiles[x+','+y];
+  }
+  function dab(p){
+    const size=Math.min(16,Math.max(1,Math.floor(Number($('brushSize').value)||1)));
+    const from={x:p.x-Math.floor((size-1)/2)*32,y:p.y-Math.floor((size-1)/2)*32};
+    paint(from,{x:from.x+(size-1)*32,y:from.y+(size-1)*32},drag.kind);
+  }
   canvas.onpointerdown=e=>{
     if(!draft)return;
     canvas.focus();
     const s=screen(e),p=world(s),start=point(p),o=active()[0];
     if(e.button===1||e.button===2){drag={type:'pan',s,view:{...view}};canvas.setPointerCapture(e.pointerId);return;}
     if(e.button!==0)return;
+    if(scene==='village'&&!houseId&&$('tileTool').value){
+      const method=$('tileTool').value;
+      drag={type:'tiles',method,kind:method==='erase'?null:$('tileKind').value,p,last:p,previous:clone(draft),moved:true};
+      if(method==='rect')paint(p,p,drag.kind);else dab(p);
+      canvas.setPointerCapture(e.pointerId);draw();return;
+    }
     if(asset){
-      const id=freshId(),[w,h]=frames[asset]||[32,32];
-      change(()=>put({id,asset,...start,w,h,depth:0,collision:null,path:[]}));
+      if(houseId&&(asset.includes(':')||map.houses.includes(asset))){say('주택 내부에는 가구 또는 장식물을 설치하세요.');return;}
+      if(asset.includes(':')){
+        const template=baseline.scenes.village.objects.find(o=>o.id===asset);
+        if(template){change(()=>put({...clone(template),...start}));choose(template.id,false);}
+        tool('select');return;
+      }
+      const id=freshId(),[w,h]=(frames[asset]||[32,32]).map(value=>$('snap').checked?Math.max(32,snap(value)):value);
+      const solid=map.houses.includes(asset)||asset==='wall';
+      change(()=>put({id,asset,...start,w,h,depth:0,collision:solid?{x:0,y:0,w,h}:null,path:[],...(map.houses.includes(asset)?{room:{width:384,height:320,objects:[]}}:{})}));
       choose(id,false);tool('select');return;
     }
     if(mode==='path'&&o?.id.startsWith('npc:')){change(()=>put({...o,path:[...o.path,start]}));return;}
@@ -183,6 +241,14 @@
     if(!drag)return;
     const s=screen(e),p=world(s);
     if(drag.type==='pan'){view.x=drag.view.x+s.x-drag.s.x;view.y=drag.view.y+s.y-drag.s.y;draw();return;}
+    if(drag.type==='tiles'){
+      if(drag.method==='rect'){draft=clone(drag.previous);paint(drag.p,p,drag.kind);}
+      else{
+        const dx=p.x-drag.last.x,dy=p.y-drag.last.y,steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/16));
+        for(let i=1;i<=steps;i++)dab({x:drag.last.x+dx*i/steps,y:drag.last.y+dy*i/steps});
+      }
+      drag.last=p;draw();return;
+    }
     if(!drag.moved&&Math.hypot(p.x-drag.p.x,p.y-drag.p.y)*view.scale<3)return;
     drag.moved=true;
     const dx=p.x-drag.p.x,dy=p.y-drag.p.y;
@@ -206,17 +272,33 @@
     const s=screen(e),p=world(s);view.scale=clamp(view.scale*Math.exp(-e.deltaY*.002),.08,5);
     view.x=s.x-p.x*view.scale;view.y=s.y-p.y*view.scale;draw();
   },{passive:false});
-  function save(){try{localStorage.setItem(map.storageKey,JSON.stringify(map.validate(draft)));say('이 브라우저에 초안을 저장했습니다.');return true;}catch(error){say(error.message);return false;}}
+  const slot=()=>map.storageKey+($('draftName').value.trim()?':'+$('draftName').value.trim():'');
+  function save(){try{const value=JSON.stringify(map.validate(draft));localStorage.setItem(slot(),value);say('이 브라우저에 초안을 저장했습니다.');return true;}catch(error){say(error.message);return false;}}
   $('save').onclick=save;
-  $('restore').onclick=()=>{try{const raw=localStorage.getItem(map.storageKey);if(!raw)throw new Error('저장된 초안이 없습니다.');const clean=map.validate(JSON.parse(raw));change(()=>{draft=clean;selected.clear();});fit();say('초안을 불러왔습니다.');}catch(error){say(error.message);}};
+  $('restore').onclick=()=>{try{const raw=localStorage.getItem(slot());if(!raw)throw new Error('저장된 초안이 없습니다.');const clean=map.validate(JSON.parse(raw));change(()=>{draft=clean;selected.clear();});fit();say('초안을 불러왔습니다.');}catch(error){say(error.message);}};
   $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(map.validate(draft),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fishing-aquarium-map.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   $('import').onclick=()=>$('file').click();
   $('file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>2_000_000)throw new Error('2MB 이하 JSON을 선택하세요.');const clean=map.validate(JSON.parse(await file.text()));change(()=>{draft=clean;selected.clear();});fit();say('JSON을 불러왔습니다.');}catch(error){say('가져오기 실패 · '+error.message);}finally{e.target.value='';}};
-  $('play').onclick=()=>{if(save())window.open('../prototype/v3/index.html?map=draft&start='+scene,'_blank','noopener');};
+  $('play').onclick=()=>{
+    const missing=draft.scenes.village.blank?map.required.filter(id=>!draft.scenes.village.objects.some(o=>o.id===id&&!o.removed)):[];
+    if(missing.length&&!confirm('필수 배치 누락: '+missing.join(', ')+'\n그래도 테스트할까요?'))return;
+    if(save())window.open('../prototype/v3/index.html?map=draft&start='+scene+'&slot='+encodeURIComponent($('draftName').value.trim()),'_blank','noopener');
+  };
   $('undo').onclick=()=>history(undo,redo);$('redo').onclick=()=>history(redo,undo);
   $('duplicate').onclick=()=>change(()=>{const copies=active().filter(o=>o.asset).map(o=>({...clone(o),...point({x:o.x+32,y:o.y+32}),id:freshId()}));copies.forEach(put);selected=new Set(copies.map(o=>o.id));});
-  $('delete').onclick=()=>change(()=>{for(const o of active())if(!critical(o.id))put({id:o.id,removed:true,asset:o.asset});selected.clear();});
-  $('scene').onchange=()=>{scene=$('scene').value;selected.clear();tool('select');refresh();fit();};
+  $('delete').onclick=()=>{if(!confirm('선택한 오브젝트를 삭제할까요?'))return;change(()=>{for(const o of active())if(!critical(o.id))put({id:o.id,removed:true,asset:o.asset});selected.clear();});};
+  const resetVillage=blank=>{
+    if(!draft||!confirm('현재 마을 편집 내용을 바꿀까요? 실행 취소로 돌아갈 수 있습니다.'))return;
+    const base=baseline.scenes.village;
+    change(()=>{draft.scenes.village=blank?{blank:true,width:current().width,height:current().height,tiles:{},objects:[]}:{width:base.width,height:base.height,objects:[]};selected.clear();});
+    $('scene').value='village';$('scene').onchange();
+  };
+  $('newMap').onclick=()=>resetVillage(true);$('preset').onclick=()=>resetVillage(false);
+  $('pondToggle').onclick=()=>{if(scene==='village')change(()=>{current().hidePond=!current().hidePond;});};
+  for(const [id,key] of [['cols','width'],['rows','height']])$(id).onchange=()=>change(()=>{current()[key]=Math.round($(id).valueAsNumber)*32;});
+  $('scene').onchange=()=>{scene=$('scene').value;houseId=null;selected.clear();tool('select');refresh();fit();};
+  $('room').onclick=()=>{const o=active()[0];if(o?.room){houseId=o.id;selected.clear();tool('select');refresh();fit();say('주택 내부 편집 · 아래쪽 출입구는 자동 연결됩니다.');}};
+  $('outside').onclick=()=>{$('scene').onchange();say('마을 외부 편집');};
   $('search').oninput=refresh;$('fit').onclick=fit;
   $('showHit').onchange=draw;
   $('showZones').onchange=draw;
@@ -239,7 +321,10 @@
     catch(error){say('손상된 초안 대신 기준 맵을 열었습니다.');}
     for(const id of map.assets){
       if(frames[id]){const img=new Image();images.set(id,img);img.onload=draw;img.src='../prototype/v3/assets/pixel/'+id+'.png';}
-      $('palette').append(button(labels[id],()=>{tool('place');asset=id;say(labels[id]+' · 맵에서 설치할 위치를 클릭하세요.');}));
+      $('palette').append(button(labels[id],()=>{tool('place');$('tileTool').value='';asset=id;say(labels[id]+' · 맵에서 설치할 위치를 클릭하세요.');}));
+    }
+    for(const [id,label] of [['spawn:player','마을 시작점'],['building:aquarium','실제 아쿠아리움'],['building:shop','실제 상점'],...Object.keys(map.npcSchedules).map(id=>['npc:'+id,'NPC '+id])]){
+      $('palette').append(button(label,()=>{if(scene!=='village')return;tool('place');$('tileTool').value='';asset=id;say(label+' · 설치할 위치를 클릭하세요.');}));
     }
     refresh();fit();
   }
