@@ -5,11 +5,60 @@
   const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
   const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
   const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
-  const furnitureLabels=['침대','책상','책장','주방','카펫','낚싯대','벤치','화분','가로등','울타리','의자','식탁'];
-  for(const [i,id] of map.furnishings.entries()){labels[id]=furnitureLabels[i];frames[id]=[48,48];}
-  for(const [i,id] of map.houses.entries()){
-    labels[id]=['작은 주택','일반 주택','큰 주택','목조 주택'][i];
-    frames[id]=[[96,96],[128,96],[160,128],[128,128]][i];
+  const categories=window.FishingAquariumPalette;
+  const entries=categories.flatMap(([, ,items])=>items);
+  for(const item of entries){
+    labels[item.id]??=item.label;
+    if(item.size)frames[item.id]=item.size;
+  }
+  let category='buildings';
+  const artUrl=id=>'../prototype/v3/assets/pixel/'+id+'.png';
+  const isOutside=()=>scene==='village'&&!houseId;
+  const visible=item=>item.area==='both'||item.area===(isOutside()?'outside':'inside');
+  const tileAllowed=kind=>isOutside()||!['near','mid','far'].includes(kind);
+  function resetTileOptions(){
+    for(const option of $('tileKind').options)option.disabled=!tileAllowed(option.value);
+    if(!tileAllowed($('tileKind').value))$('tileKind').value='ceramic';
+  }
+  function renderPalette(){
+    const query=$('assetSearch').value.trim().toLowerCase();
+    for(const tab of $('assetTabs').children){
+      const active=tab.dataset.category===category;
+      tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
+    }
+    const activeCategory=categories.find(([id])=>id===category);
+    $('palette').setAttribute('aria-labelledby','category-'+category);
+    const items=(query?entries:activeCategory[2]).filter(item=>visible(item)&&(!query||(item.label+' '+item.id).toLowerCase().includes(query)));
+    $('palette').replaceChildren(...items.map(item=>{
+      const btn=button('',()=>{
+        if(item.action==='tile'){
+          const method=$('tileTool').value;tool('select');$('tileKind').value=item.id;
+          $('tileTool').value=method==='rect'?'rect':'brush';
+          say(item.label+' · 맵을 드래그해 칠하세요.');
+        }else if(item.action==='path'){
+          tool('path');say('주민을 선택한 뒤 이동 경유점을 클릭하세요.');
+        }else{
+          tool('place');$('tileTool').value='';asset=item.id;
+          say(item.label+' · 맵에서 설치할 위치를 클릭하세요.');
+        }
+        renderPalette();
+      });
+      const chosen=item.action==='tile'?!!$('tileTool').value&&$('tileTool').value!=='erase'&&$('tileKind').value===item.id:
+        item.action==='path'?mode==='path':asset===item.id;
+      btn.setAttribute('aria-pressed',String(chosen));btn.className='asset-card';btn.dataset.asset=item.id;
+      const preview=document.createElement('span');preview.className='asset-preview';
+      if(item.preview){
+        const img=document.createElement('img');img.src=artUrl(item.preview);img.alt='';img.draggable=false;
+        if(item.preview==='player'||item.preview.startsWith('npc-'))preview.classList.add('sprite-thumb');
+        preview.append(img);
+      }else{
+        preview.classList.add('swatch');preview.style.background=map.tileColors[item.id]||colors[item.id]||'';
+        if(item.action==='path')preview.textContent='↗';
+      }
+      const title=document.createElement('span');title.textContent=item.label;
+      btn.append(preview,title);return btn;
+    }));
+    if(!items.length){const message=document.createElement('p');message.textContent=query?'검색 결과가 없습니다.':'이 장면에서 사용할 자산이 없습니다.';$('palette').append(message);}
   }
   const images=new Map();
   const canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -38,7 +87,7 @@
   function change(fn){const previous=clone(draft);fn();commit(previous);}
   function history(from,to){if(!from.length)return;to.push(draft);draft=from.pop();refresh();}
   function button(text,fn){const el=document.createElement('button');el.textContent=text;el.onclick=fn;return el;}
-  const name=o=>labels[o.asset]||({'spawn:player':'플레이어 시작점','fixture:desk':'관리자 책상'}[o.id])||o.id;
+  const name=o=>labels[o.asset]||labels[o.id]||({'spawn:player':'플레이어 시작점','fixture:desk':'관리자 책상'}[o.id])||o.id;
   function field(label,value,fn,min){
     const el=document.createElement('label');el.append(label);
     const input=document.createElement('input');input.type='number';input.step='any';input.value=value;if(min!=null)input.min=min;
@@ -51,6 +100,7 @@
       const s=baseline.scenes.shop;draft.scenes.shop={width:s.width,height:s.height,objects:[]};
     }
     if(houseId&&!draft.scenes.village.objects.some(o=>o.id===houseId&&o.room&&!o.removed))houseId=null;
+    resetTileOptions();renderPalette();
     const list=objects(), selection=active(), o=selection[0];
     const search=$('search').value.toLowerCase();
     $('objects').replaceChildren(...list.filter(o=>(name(o)+' '+o.id).toLowerCase().includes(search)).map(o=>{
@@ -134,7 +184,8 @@
     ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#102319';ctx.fillRect(0,0,w,h);
     ctx.setTransform(view.scale,0,0,view.scale,view.x,view.y);
     ctx.imageSmoothingEnabled=false;
-    ctx.fillStyle=scene==='village'&&!houseId?'#719761':'#d7aa8d';ctx.fillRect(0,0,current().width,current().height);
+    const area=current(), ground=isOutside()?'grass':scene==='aquarium'&&!houseId?'ceramic':'wood';
+    map.drawFloor(ctx,ground,{x:0,y:0,w:area.width,h:area.height},0,0,false);
     if(scene==='village'&&!houseId&&!current().blank){
       const terrain=baseline.terrain;
       ctx.fillStyle='#284e3a';ctx.fillRect(0,0,current().width,current().height);
@@ -149,7 +200,7 @@
       const pond=objects().find(o=>o.id==='fixture:pond');
       if(pond&&!current().hidePond){ctx.fillStyle='#559eac';ctx.beginPath();ctx.ellipse(pond.x+pond.w/2,pond.y+pond.h/2,pond.w/2,pond.h/2,0,0,2*Math.PI);ctx.fill();}
     }
-    if(scene==='village'&&!houseId)map.drawTiles(ctx,current());
+    map.drawTiles(ctx,current(),0,0,isOutside()&&current().blank?'grass':undefined,false);
     if(houseId&&!objects().some(o=>o.asset==='exit')){ctx.fillStyle='#6a4830';ctx.fillRect(current().width/2-24,current().height-48,48,24);}
     if(view.scale>=.3){
       ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
@@ -158,8 +209,12 @@
       ctx.stroke();
     }
     for(const o of objects().sort(order)){
-      const img=images.get(o.asset);
-      if(img?.complete&&img.naturalWidth)ctx.drawImage(img,o.x,o.y,o.w,o.h);
+      const img=images.get(o.id)||images.get(o.asset);
+      if(img?.complete&&img.naturalWidth){
+        const sprite=o.id.startsWith('npc:')||o.id==='spawn:player';
+        if(sprite)ctx.drawImage(img,0,0,img.naturalWidth/4,img.naturalHeight/4,o.x,o.y,o.w,o.h);
+        else ctx.drawImage(img,o.x,o.y,o.w,o.h);
+      }
       else if(o.id!=='fixture:pond'){ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
       const c=collision(o);
       if(c&&$('showHit').checked){ctx.strokeStyle='#ff966b';ctx.lineWidth=1/view.scale;ctx.strokeRect(c.x,c.y,c.w,c.h);}
@@ -186,8 +241,8 @@
   }
   function center(o){view.x=canvas.clientWidth/2-(o.x+o.w/2)*view.scale;view.y=canvas.clientHeight/2-(o.y+o.h/2)*view.scale;draw();}
   function choose(id,multi){if(!multi)selected.clear();if(multi&&selected.has(id))selected.delete(id);else selected.add(id);refresh();}
-  function tool(next){mode=next;asset=null;for(const id of ['select','hit','path'])$(id).classList.toggle('primary',id===next);}
-  for(const id of ['select','hit','path'])$(id).onclick=()=>{tool(id);draw();};
+  function tool(next){mode=next;asset=null;$('tileTool').value='';for(const id of ['select','hit','path'])$(id).classList.toggle('primary',id===next);}
+  for(const id of ['select','hit','path'])$(id).onclick=()=>{tool(id);renderPalette();draw();};
   function paint(a,b,kind){
     const tiles=current().tiles??={};
     const loX=Math.max(0,Math.floor(Math.min(a.x,b.x)/32)),loY=Math.max(0,Math.floor(Math.min(a.y,b.y)/32));
@@ -206,7 +261,7 @@
     const s=screen(e),p=world(s),start=point(p),o=active()[0];
     if(e.button===1||e.button===2){drag={type:'pan',s,view:{...view}};canvas.setPointerCapture(e.pointerId);return;}
     if(e.button!==0)return;
-    if(scene==='village'&&!houseId&&$('tileTool').value){
+    if($('tileTool').value){
       const method=$('tileTool').value;
       drag={type:'tiles',method,kind:method==='erase'?null:$('tileKind').value,p,last:p,previous:clone(draft),moved:true};
       if(method==='rect')paint(p,p,drag.kind);else dab(p);
@@ -217,12 +272,13 @@
       if(asset.includes(':')){
         const template=baseline.scenes.village.objects.find(o=>o.id===asset);
         if(template){change(()=>put({...clone(template),...start}));choose(template.id,false);}
-        tool('select');return;
+        tool('select');renderPalette();return;
       }
       const id=freshId(),[w,h]=(frames[asset]||[32,32]).map(value=>$('snap').checked?Math.max(32,snap(value)):value);
-      const solid=map.houses.includes(asset)||asset==='wall';
-      change(()=>put({id,asset,...start,w,h,depth:0,collision:solid?{x:0,y:0,w,h}:null,path:[],...(map.houses.includes(asset)?{room:{width:384,height:320,objects:[]}}:{})}));
-      choose(id,false);tool('select');return;
+      const solid=map.houses.includes(asset)||['wall','bed','desk','chair','table','shelf','kitchen','cabinet','tank','small-tank'].includes(asset);
+      const collision=solid?{x:0,y:0,w,h}:asset==='bus'||asset==='bus-stop'?{x:4,y:h*.5,w:w-8,h:h*.45}:null;
+      change(()=>put({id,asset,...start,w,h,depth:0,collision,path:[],...(map.houses.includes(asset)?{room:{width:384,height:320,objects:[]}}:{})}));
+      choose(id,false);tool('select');renderPalette();return;
     }
     if(mode==='path'&&o?.id.startsWith('npc:')){change(()=>put({...o,path:[...o.path,start]}));return;}
     const c=o&&collision(o);
@@ -307,6 +363,11 @@
   $('room').onclick=()=>{const o=active()[0];if(o?.room){houseId=o.id;selected.clear();tool('select');refresh();fit();say('주택 내부 편집 · 아래쪽 출입구는 자동 연결됩니다.');}};
   $('outside').onclick=()=>{$('scene').onchange();say('마을 외부 편집');};
   $('search').oninput=refresh;$('fit').onclick=fit;
+  $('assetSearch').oninput=renderPalette;
+  $('tileKind').onchange=renderPalette;
+  $('tileTool').onchange=()=>{
+    const selected=$('tileTool').value;tool('select');$('tileTool').value=selected;renderPalette();
+  };
   $('showHit').onchange=draw;
   $('showZones').onchange=draw;
   for(const [id,key] of [['mapWidth','width'],['mapHeight','height']])$(id).onchange=()=>change(()=>{current()[key]=$(id).valueAsNumber;});
@@ -326,13 +387,22 @@
     const raw=localStorage.getItem(map.storageKey);
     try{if(raw)draft=map.validate(JSON.parse(raw));say(raw?'저장한 초안을 열었습니다.':'4.5단계 기준 맵을 열었습니다.');}
     catch(error){say('손상된 초안 대신 기준 맵을 열었습니다.');}
-    for(const id of map.assets){
-      if(frames[id]){const img=new Image();images.set(id,img);img.onload=draw;img.src='../prototype/v3/assets/pixel/'+id+'.png';}
-      $('palette').append(button(labels[id],()=>{tool('place');$('tileTool').value='';asset=id;say(labels[id]+' · 맵에서 설치할 위치를 클릭하세요.');}));
+    for(const item of entries){
+      if(!item.preview||item.action!=='object'||images.has(item.id))continue;
+      const img=new Image();images.set(item.id,img);img.onload=draw;img.src=artUrl(item.preview);
     }
-    for(const [id,label] of [['spawn:player','마을 시작점'],['building:aquarium','실제 아쿠아리움'],['building:shop','실제 상점'],...Object.keys(map.npcSchedules).map(id=>['npc:'+id,'NPC '+id])]){
-      $('palette').append(button(label,()=>{if(scene!=='village')return;tool('place');$('tileTool').value='';asset=id;say(label+' · 설치할 위치를 클릭하세요.');}));
+    for(const [id,label] of categories){
+      const tab=button(label,()=>{category=id;$('assetSearch').value='';renderPalette();});
+      tab.type='button';tab.id='category-'+id;tab.dataset.category=id;tab.setAttribute('role','tab');tab.setAttribute('aria-controls','palette');
+      $('assetTabs').append(tab);
     }
+    $('assetTabs').onkeydown=e=>{
+      const tabs=[...$('assetTabs').children], index=tabs.indexOf(e.target);
+      const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+      if(index<0||next==null)return;
+      e.preventDefault();tabs[next].click();tabs[next].focus();
+    };
+    map.tilesReady.then(draw);
     refresh();fit();
   }
   $('catalog').addEventListener('load',init);
