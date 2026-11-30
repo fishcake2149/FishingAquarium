@@ -38,40 +38,15 @@ async function openDeterministicFishing(page, randomValue) {
   await expect(page.locator('#fishingOverlay')).toBeVisible({ timeout: 6_000 });
 }
 
-async function visuallyTrackFish(page) {
+async function trackFishingState(page) {
   let holding = false;
   for (let i = 0; i < 360 && await page.locator('#fishingOverlay').isVisible(); i++) {
-    const angles = await page.locator('#fishingCanvas').evaluate(canvas => {
-      const context = canvas.getContext('2d');
-      const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
-      const centerX = width / 2;
-      const centerY = height / 2;
-      const sums = { barX:0, barY:0, barN:0, fishX:0, fishY:0, fishN:0 };
-      for (let y = 0; y < height; y += 2) {
-        for (let x = 0; x < width; x += 2) {
-          const index = (y * width + x) * 4;
-          const r = data[index], g = data[index + 1], b = data[index + 2];
-          const dx = x - centerX, dy = y - centerY;
-          const radius = Math.hypot(dx, dy);
-          if (radius < 145 || radius > 205) continue;
-          if (r === 240 && g === 207 && b === 112) {
-            sums.barX += dx / radius; sums.barY += dy / radius; sums.barN++;
-          } else if ((r === 229 && g === 183 && b === 95) || (r === 118 && g === 204 && b === 215)) {
-            sums.fishX += dx / radius; sums.fishY += dy / radius; sums.fishN++;
-          }
-        }
-      }
-      if (!sums.barN || !sums.fishN) return null;
-      return {
-        bar: Math.atan2(sums.barY, sums.barX),
-        fish: Math.atan2(sums.fishY, sums.fishX)
-      };
-    });
+    const angles = await page.evaluate(() => window.FishingAquariumDebug?.fishingSnapshot());
     if (!angles) {
       await page.waitForTimeout(25);
       continue;
     }
-    const difference = Math.atan2(Math.sin(angles.fish - angles.bar), Math.cos(angles.fish - angles.bar));
+    const difference = Math.atan2(Math.sin(angles.fishAngle - angles.barAngle), Math.cos(angles.fishAngle - angles.barAngle));
     const shouldHold = difference > 0;
     if (shouldHold !== holding) {
       if (shouldHold) await page.mouse.down();
@@ -120,7 +95,12 @@ test('NPC 상호작용으로 브루노 대화가 열린다', async ({ page }) =>
   await page.goto('/prototype/v3/');
   await expect(page.locator('#interactionHint')).toContainText('브루노와 대화');
 
-  await page.locator('#worldCanvas').click({ position: { x: 640, y: 386 } });
+  for (let attempt = 0; attempt < 5 && !await page.locator('#modalLayer').isVisible(); attempt++) {
+    const bruno = await page.evaluate(() => window.FishingAquariumDebug.npcCanvasPosition('bruno'));
+    expect(bruno).not.toBeNull();
+    await page.locator('#worldCanvas').click({ position: bruno });
+    await page.waitForTimeout(50);
+  }
 
   await expect(page.locator('#modalLayer')).toBeVisible();
   await expect(page.locator('#modalContent')).toContainText('브루노');
@@ -217,11 +197,32 @@ test('인벤토리 스택과 저장 데이터가 재로드 후 유지된다', as
 
 test('결정론적 낚시 입력에서 성공 결과가 저장된다', async ({ page }) => {
   await openDeterministicFishing(page, 0);
-  await visuallyTrackFish(page);
+  await trackFishingState(page);
   await expect(page.locator('#fishingOverlay')).toBeHidden({ timeout: 12_000 });
   const saved = await readSave(page);
   expect(saved.stats.caught).toBe(1);
   expect(Object.values(saved.inventory.fish).reduce((sum, count) => sum + count, 0)).toBe(1);
+});
+
+test('손상된 저장 데이터는 기본 상태로 복구되고 사용자에게 표시된다', async ({ page }) => {
+  await page.addInitScript(key => localStorage.setItem(key, '{broken'), SAVE_KEY);
+  await page.goto('/prototype/v3/');
+  await expect(page.locator('#toast')).toContainText('저장 데이터를 복구했습니다.');
+  const status = await page.evaluate(() => window.FishingAquariumDebug.saveStatus());
+  expect(status.recovered).toBe(true);
+  expect(status.issues).toContain('parse failed');
+  await expect(page.locator('#bagUsage')).toHaveText('0/9');
+});
+
+test('PC 화면 비율 변화에서 픽셀 렌더링과 플레이 영역을 유지한다', async ({ page }) => {
+  await page.setViewportSize({width:1280,height:720});
+  await openFreshGame(page);
+  const first = await page.evaluate(() => ({viewport:window.FishingAquariumDebug.viewport(),smoothing:document.querySelector('#worldCanvas').getContext('2d').imageSmoothingEnabled}));
+  expect(first.viewport).toMatchObject({width:1280,height:720});
+  expect(first.smoothing).toBe(false);
+  await page.setViewportSize({width:1600,height:1000});
+  await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.viewport().width)).toBe(1152);
+  await expect(page.locator('#worldCanvas')).toBeVisible();
 });
 
 test('Catch Bar에서 벗어난 생물은 실패 결과로 끝난다', async ({ page }) => {

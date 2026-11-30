@@ -1,6 +1,9 @@
 # FishingAquarium
 
-2D 도트 낚시와 아쿠아리움 경영을 결합한 브라우저 게임 프로토타입입니다.
+2D 도트 낚시와 아쿠아리움 경영을 결합한 PC 브라우저 게임 프로토타입입니다.
+
+키보드와 마우스를 사용하는 PC 전용으로 개발합니다. 모바일 플레이, 터치 조작,
+가상 조이스틱과 모바일 전용 UI는 지원 범위에 포함하지 않습니다.
 
 ## 현재 기준판
 
@@ -30,9 +33,8 @@ npm run serve
 npm test
 ```
 
-테스트는 실제 Chromium에서 게임을 부팅하고 이동, NPC 대화, 주요 UI, 낚시 진입,
-인벤토리와 저장 동작을 확인합니다. 무작위 포획 성공은 결정론적 테스트 훅을 게임에
-추가하지 않은 현재 단계에서는 성공 조건으로 간주하지 않습니다.
+테스트는 실제 데스크톱 Chromium에서 게임을 부팅하고 이동, NPC 대화, 주요 UI,
+낚시 성공·실패, 인벤토리, 저장 복구와 PC 화면 비율 변화를 확인합니다.
 
 ## 파일 구분
 
@@ -47,6 +49,9 @@ npm test
 | `prototype/v3/modules/game-data.js` | 생물·아이템·장비·밸런스 데이터 |
 | `prototype/v3/modules/game-rules.js` | 출현·크기·경제·낚시 결과 순수 규칙 |
 | `prototype/v3/modules/rendering.js` | Canvas 렌더링 기초 계층과 asset 슬롯 |
+| `prototype/v3/modules/save-system.js` | 저장 검증·복구·마이그레이션 |
+| `prototype/v3/modules/fishing-session.js` | Catch Bar와 생물 이동 세션 |
+| `prototype/v3/modules/scene-renderers.js` | 장면 디스패치·이미지·스프라이트·타일맵 기반 |
 
 ### 보존 파일 및 레거시
 
@@ -72,5 +77,5 @@ npm test
 - 기존 파일은 삭제하지 않고 먼저 보존 목적을 문서화합니다.
 - 모든 변경은 개발 브랜치와 Pull Request를 통해 검토합니다.
 
-상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`, 2단계 모듈화
-경계는 `docs/MODULARIZATION_STAGE2.md`를 참고하세요.
+상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`, 개발 순서는
+`docs/DEVELOPMENT_ROADMAP.md`, 3단계 경계는 `docs/MODULARIZATION_STAGE3.md`를 참고하세요.
