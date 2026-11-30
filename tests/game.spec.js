@@ -14,6 +14,75 @@ async function readSave(page) {
   return page.evaluate(key => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
 }
 
+async function openDeterministicFishing(page, randomValue) {
+  await page.addInitScript(({ key, value, randomValue: fixedRandom }) => {
+    Math.random = () => fixedRandom;
+    localStorage.setItem(key, JSON.stringify(value));
+  }, {
+    key: SAVE_KEY,
+    randomValue,
+    value: {
+      version: 31,
+      absoluteMinutes: 480,
+      weather: 'sunny',
+      scene: 'village',
+      player: { x: 2240, y: 1260, dir: 'down' }
+    }
+  });
+  await page.goto('/prototype/v3/');
+  const canvas = page.locator('#worldCanvas');
+  await canvas.hover({ position: { x: 640, y: 360 } });
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await expect(page.locator('#fishingOverlay')).toBeVisible({ timeout: 6_000 });
+}
+
+async function visuallyTrackFish(page) {
+  let holding = false;
+  for (let i = 0; i < 360 && await page.locator('#fishingOverlay').isVisible(); i++) {
+    const angles = await page.locator('#fishingCanvas').evaluate(canvas => {
+      const context = canvas.getContext('2d');
+      const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const centerX = width / 2;
+      const centerY = height / 2;
+      const sums = { barX:0, barY:0, barN:0, fishX:0, fishY:0, fishN:0 };
+      for (let y = 0; y < height; y += 2) {
+        for (let x = 0; x < width; x += 2) {
+          const index = (y * width + x) * 4;
+          const r = data[index], g = data[index + 1], b = data[index + 2];
+          const dx = x - centerX, dy = y - centerY;
+          const radius = Math.hypot(dx, dy);
+          if (radius < 145 || radius > 205) continue;
+          if (r === 240 && g === 207 && b === 112) {
+            sums.barX += dx / radius; sums.barY += dy / radius; sums.barN++;
+          } else if ((r === 229 && g === 183 && b === 95) || (r === 118 && g === 204 && b === 215)) {
+            sums.fishX += dx / radius; sums.fishY += dy / radius; sums.fishN++;
+          }
+        }
+      }
+      if (!sums.barN || !sums.fishN) return null;
+      return {
+        bar: Math.atan2(sums.barY, sums.barX),
+        fish: Math.atan2(sums.fishY, sums.fishX)
+      };
+    });
+    if (!angles) {
+      await page.waitForTimeout(25);
+      continue;
+    }
+    const difference = Math.atan2(Math.sin(angles.fish - angles.bar), Math.cos(angles.fish - angles.bar));
+    const shouldHold = difference > 0;
+    if (shouldHold !== holding) {
+      if (shouldHold) await page.mouse.down();
+      else await page.mouse.up();
+      holding = shouldHold;
+    }
+    await page.waitForTimeout(25);
+  }
+  if (holding) await page.mouse.up();
+}
+
 test('게임이 v3.1 기준판으로 부팅된다', async ({ page }) => {
   await openFreshGame(page);
   await expect(page).toHaveTitle('낚시 아쿠아리움 · 연못 마을');
@@ -144,4 +213,21 @@ test('인벤토리 스택과 저장 데이터가 재로드 후 유지된다', as
   await page.reload();
   await expect(page.locator('#moneyText')).toHaveText('125G');
   await expect(page.locator('#bagUsage')).toHaveText('3/9');
+});
+
+test('결정론적 낚시 입력에서 성공 결과가 저장된다', async ({ page }) => {
+  await openDeterministicFishing(page, 0);
+  await visuallyTrackFish(page);
+  await expect(page.locator('#fishingOverlay')).toBeHidden({ timeout: 12_000 });
+  const saved = await readSave(page);
+  expect(saved.stats.caught).toBe(1);
+  expect(Object.values(saved.inventory.fish).reduce((sum, count) => sum + count, 0)).toBe(1);
+});
+
+test('Catch Bar에서 벗어난 생물은 실패 결과로 끝난다', async ({ page }) => {
+  await openDeterministicFishing(page, .99);
+  await expect(page.locator('#fishingOverlay')).toBeHidden({ timeout: 12_000 });
+  const saved = await readSave(page);
+  expect(saved.stats.caught).toBe(0);
+  expect(Object.values(saved.inventory.fish).reduce((sum, count) => sum + count, 0)).toBe(0);
 });
