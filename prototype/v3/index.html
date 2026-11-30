@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#132425" />
   <title>낚시 아쿠아리움 · 연못 마을</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=stage71" />
 </head>
 <body>
   <main id="app">
@@ -77,6 +77,7 @@
         <canvas id="fishingCanvas" width="560" height="560"></canvas>
         <div class="fishing-panel glass-panel">
           <div class="fish-row"><strong id="fishingSpecies">붕어</strong><span id="fishingDifficulty">난이도 1</span></div>
+          <div id="catchTrend" class="catch-trend">포획 판정 시작</div>
           <div class="catch-track"><div id="catchFill"></div></div>
           <div class="fishing-hint">좌클릭 홀드 = 시계 방향 · 떼기 = 반시계 방향</div>
           <button id="iceBombButton"><img src="./assets/pixel/ice.png" alt="" width="16" height="14" style="vertical-align:middle"> 얼음 폭탄 <span id="iceBombCount">×0</span></button>
@@ -91,10 +92,10 @@
   <script src="./modules/game-rules.js?v=20261130-01"></script>
   <script src="./modules/rendering.js?v=20261130-01"></script>
   <script src="./modules/save-system.js?v=20261130-02"></script>
-  <script src="./modules/fishing-session.js?v=20261130-02"></script>
+  <script src="./modules/fishing-session.js?v=stage71"></script>
   <script src="./modules/scene-renderers.js?v=20261130-02"></script>
   <script src="./modules/pixel-art.js"></script>
   <script src="./modules/map-layout.js"></script>
-  <script src="./game-v31-source.js?v=20261130-06"></script>
+  <script src="./game-v31-source.js?v=stage71"></script>
 </body>
 </html>

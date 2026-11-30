@@ -346,7 +346,7 @@ async function readSave(page) {
   return page.evaluate(key => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
 }
 
-async function openDeterministicFishing(page, randomValue) {
+async function openDeterministicFishing(page, randomValue, query = '') {
   await page.addInitScript(({ key, value, randomValue: fixedRandom }) => {
     Math.random = () => fixedRandom;
     localStorage.setItem(key, JSON.stringify(value));
@@ -361,7 +361,7 @@ async function openDeterministicFishing(page, randomValue) {
       player: { x: 2240, y: 1260, dir: 'down' }
     }
   });
-  await page.goto('/prototype/v3/');
+  await page.goto('/prototype/v3/' + query);
   const canvas = page.locator('#worldCanvas');
   await canvas.hover({ position: { x: 640, y: 360 } });
   await page.mouse.down();
@@ -712,3 +712,46 @@ test('6.5단계 튜토리얼을 브루노 대화부터 낚시와 전시까지 �
   await page.reload();
   await expect(page.locator('#questTitle')).toHaveText('작은 재개장');
 });
+
+for (const debug of [false,true]) {
+  test('7.1단계 포획 HUD와 판정 렌더링이 같은 상태를 표시한다 '+(debug?'디버그':'일반'), async({page},info)=>{
+    await page.addInitScript(()=>{
+      const proto=CanvasRenderingContext2D.prototype;
+      const arc=proto.arc, fillText=proto.fillText;
+      window.fishingDrawing={};
+      proto.arc=function(x,y,r,start,end,...rest){
+        if(this.canvas.id==='fishingCanvas' && this.lineWidth===31){
+          const snap=window.FishingAquariumDebug.fishingSnapshot();
+          const trend=document.querySelector('#fishingOverlay').dataset.trend;
+          window.fishingDrawing[trend]={
+            start,end,r,color:this.strokeStyle,snap,
+            width:parseFloat(document.querySelector('#catchFill').style.width)
+          };
+        }
+        return arc.call(this,x,y,r,start,end,...rest);
+      };
+      proto.fillText=function(text,...args){
+        if(this.canvas.id==='fishingCanvas'&&text.startsWith('판정 범위'))window.fishingDebugDrawn=true;
+        return fillText.call(this,text,...args);
+      };
+    });
+    await openDeterministicFishing(page, 0, debug?'?debugFishing=1':'');
+    await expect.poll(()=>page.evaluate(()=>!!window.fishingDrawing.gain)).toBe(true);
+    await page.screenshot({path:info.outputPath('catch-bar.png')});
+    await page.mouse.down();
+    try {
+      await expect.poll(()=>page.evaluate(()=>!!window.fishingDrawing.loss)).toBe(true);
+    } finally {
+      await page.mouse.up();
+    }
+    const recorded=await page.evaluate(()=>({drawn:window.fishingDrawing,debug:!!window.fishingDebugDrawn}));
+    expect(recorded.debug).toBe(debug);
+    for(const [trend,inside,color,rate] of [['gain',true,'#abf2b4',19.2],['loss',false,'#f0cf70',-9.6]]){
+      const shot=recorded.drawn[trend],{geometry,gauge,scoreRate}=shot.snap;
+      expect(shot).toMatchObject({start:geometry.start,end:geometry.end,r:geometry.radius,color});
+      expect(geometry.inside).toBe(inside);
+      expect(shot.width).toBeCloseTo(gauge,4);
+      expect(scoreRate).toBeCloseTo(rate,3);
+    }
+  });
+}
