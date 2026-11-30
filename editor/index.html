@@ -18,8 +18,9 @@
 <main>
   <aside>
     <h2>그래픽 자산</h2>
-    <p>자산을 고르고 맵을 클릭해 설치하세요.</p>
-    <div id="palette"></div>
+    <input id="assetSearch" type="search" placeholder="자산 이름 검색" aria-label="자산 이름 검색">
+    <div id="assetTabs" role="tablist" aria-label="자산 카테고리"></div>
+    <div id="palette" role="tabpanel" aria-label="자산 목록"></div>
     <h2>오브젝트</h2>
     <input id="search" placeholder="이름 또는 ID 검색" aria-label="오브젝트 검색">
     <div id="objects"></div>
@@ -32,7 +33,7 @@
       <label><input id="showZones" type="checkbox" checked> 상호작용 표시</label>
       <button id="fit">화면 맞춤</button>
       <label>타일 <select id="tileTool"><option value="">오브젝트 편집</option><option value="brush">브러시</option><option value="erase">지우개</option><option value="rect">사각형 채우기</option></select></label>
-      <select id="tileKind" aria-label="타일 종류"><option value="grass">잔디</option><option value="dirt">흙길</option><option value="stone">돌길</option><option value="near">얕은 물</option><option value="mid">중간 수심</option><option value="far">깊은 물</option></select>
+      <select id="tileKind" aria-label="타일 종류"><option value="grass">잔디</option><option value="dirt">흙길</option><option value="stone">돌길</option><option value="sand">모래</option><option value="wood">나무 바닥</option><option value="ceramic">실내 타일</option><option value="near">얕은 물</option><option value="mid">중간 수심</option><option value="far">깊은 물</option></select>
       <label>브러시 크기 <input id="brushSize" type="number" min="1" max="16" value="1" style="width:56px"></label>
       <button id="pondToggle">기존 연못 표시 전환</button>
       <button id="room">선택 주택 내부</button><button id="outside" hidden>마을로</button>
@@ -51,5 +52,5 @@
   </aside>
 </main>
 <iframe id="catalog" src="../prototype/v3/index.html?map=catalog" hidden title="기준 맵 데이터"></iframe>
-<script src="../prototype/v3/modules/map-layout.js"></script><script src="./editor.js"></script>
+<script src="../prototype/v3/modules/map-layout.js"></script><script src="./asset-palette.js"></script><script src="./editor.js"></script>
 </html>

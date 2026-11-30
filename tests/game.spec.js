@@ -130,6 +130,7 @@ test('빈 마을을 만들고 타일과 개별 주택 내부를 저장한다',as
   await page.locator('#room').click();
   await page.locator('#cols').fill('16');await page.locator('#cols').press('Tab');
   await page.locator('#fit').click();
+  await page.getByRole('tab',{name:'시설'}).click();
   await page.locator('#palette').getByRole('button',{name:'벤치',exact:true}).click();
   await canvas.click({position:{x:150,y:160}});
   await page.locator('#save').click();
@@ -198,6 +199,7 @@ test('맵 에디터에서 배치, 드래그, 리사이즈, 복제, 삭제, 이�
   await page.goto('/editor/');
   await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
   await page.locator('#scene').selectOption('aquarium');
+  await page.getByRole('tab',{name:'자연'}).click();
   await page.locator('#palette').getByRole('button',{name:'바위',exact:true}).click();
   const canvas=page.locator('#canvas');
   await canvas.click({position:{x:330,y:380}});
@@ -561,4 +563,152 @@ test('Catch Bar에서 벗어난 생물은 실패 결과로 끝난다', async ({ 
   const saved = await readSave(page);
   expect(saved.stats.caught).toBe(0);
   expect(Object.values(saved.inventory.fish).reduce((sum, count) => sum + count, 0)).toBe(0);
+});
+
+test('6.5단계 자산 탭, 검색, 시설 배치와 실내 타일 저장',async({page},info)=>{
+  await page.goto('/editor/');
+  await expect(page.getByRole('tab')).toHaveCount(8);
+  page.on('dialog',dialog=>dialog.accept());
+  await page.locator('#village6').click();
+  const canvas=page.locator('#canvas');
+  await page.locator('#showHit').uncheck();
+  await page.locator('#showZones').uncheck();
+  await page.getByRole('tab',{name:'시설'}).click();
+  await expect(page.locator('#palette').getByRole('button',{name:'버스',exact:true}).locator('img')).toHaveJSProperty('complete',true);
+  await page.screenshot({path:info.outputPath('editor-categories.png')});
+  await page.locator('#assetSearch').fill('버스');
+  await expect(page.locator('#palette button')).toHaveCount(2);
+  const placeBus=page.locator('#palette').getByRole('button',{name:'버스',exact:true});
+  await placeBus.click();
+  await expect(placeBus).toHaveAttribute('aria-pressed','true');
+  await canvas.click({position:{x:350,y:125}});
+  await expect(page.locator('#properties p')).toHaveText(/^custom:/);
+  await expect(page.locator('#properties').getByLabel('충돌 사용')).toBeChecked();
+  await page.locator('#save').click();
+  const count=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village.objects.filter(o=>o.asset==='bus').length);
+  expect(await count()).toBe(2);
+  await page.locator('#undo').click();
+  await page.locator('#save').click();
+  expect(await count()).toBe(1);
+  for(const [category,asset,inside] of [['바닥','모래'],['건물','작은 주택'],['가구','책상',true],['자연','꽃'],['수역','깊은 물'],['주민','브루노'],['수조','대형 수조',true]]){
+    await page.locator('#scene').selectOption(inside?'aquarium':'village');
+    await page.getByRole('tab',{name:category}).click();
+    await expect(page.locator('#palette').getByRole('button',{name:asset,exact:true})).toBeVisible();
+  }
+  await expect(page.locator('#palette').getByRole('button',{name:'버스',exact:true})).toHaveCount(0);
+  await page.getByRole('tab',{name:'바닥'}).click();
+  await page.locator('#palette').getByRole('button',{name:'나무 바닥',exact:true}).click();
+  await canvas.click({position:{x:350,y:180}});
+  await page.locator('#save').click();
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.aquarium.tiles);
+  expect(Object.values(await read())).toContain('wood');
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('저장한 초안');
+  expect(Object.values(await read())).toContain('wood');
+});
+
+test('6.5단계 정류장 접근과 차체·벤치 충돌 및 안내',async({page},info)=>{
+  await page.addInitScript(()=>localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+    version:31,absoluteMinutes:540,scene:'village',player:{x:110,y:194,dir:'up'}
+  })));
+  await page.goto(VILLAGE6);
+  await expect(page.locator('#interactionHint')).toContainText('버스정류장');
+  expect(await page.evaluate(()=>{
+    const stand=window.FishingAquariumDebug.canStand;
+    return [stand(122,156),stand(242,165),stand(110,194)];
+  })).toEqual([false,false,true]);
+  await windowReady(page);
+  await page.screenshot({path:info.outputPath('bus-stop.png')});
+  await clickWorld(page,122,159);
+  await expect(page.locator('#toast')).toContainText('현재 운행하는 노선이 없습니다');
+});
+
+async function windowReady(page){
+  await page.evaluate(()=>Promise.all([window.FishingAquariumArt.ready,window.FishingAquariumMap.tilesReady]));
+}
+
+test('6.5단계 주민 4명의 방향별 애니메이션 프레임을 렌더링한다',async({page},info)=>{
+  await page.goto(VILLAGE6);
+  await windowReady(page);
+  const distinct=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=217;canvas.height=282;canvas.id='residentPreview';
+    const preview=canvas.getContext('2d');
+    preview.imageSmoothingEnabled=false;preview.fillStyle='#314539';preview.fillRect(0,0,217,282);
+    const sample=document.createElement('canvas');
+    sample.width=48;sample.height=66;
+    const ctx=sample.getContext('2d');ctx.imageSmoothingEnabled=false;
+    const ids=['bruno','rohan','yotri','luka'],directions=['down','up','left','right'];
+    const frames=ids.map((id,i)=>directions.map((direction,j)=>{
+      let valid=true;
+      const hashes=[0,125,250,375].map(now=>{
+        ctx.clearRect(0,0,48,66);
+        valid=window.FishingAquariumArt.character(ctx,24,41,direction,true,now,'npc-'+id)&&valid;
+        return sample.toDataURL();
+      });
+      ctx.clearRect(0,0,48,66);
+      window.FishingAquariumArt.character(ctx,24,41,direction,false,0,'npc-'+id);
+      preview.drawImage(sample,8+i*52,8+j*68);
+      return valid&&new Set(hashes).size===4;
+    }));
+    canvas.style='position:fixed;top:20px;left:20px;z-index:9999;width:434px;height:564px;image-rendering:pixelated';
+    document.body.append(canvas);
+    return frames.flat().filter(Boolean).length;
+  });
+  expect(distinct).toBe(16);
+  await page.locator('#residentPreview').screenshot({path:info.outputPath('resident-directions.png')});
+});
+
+test('6.5단계 튜토리얼을 브루노 대화부터 낚시와 전시까지 진행한다',async({page})=>{
+  test.setTimeout(60000);
+  await page.addInitScript(()=>{
+    Math.random=()=>0;
+    const key='fishingAquarium_village6';
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,absoluteMinutes:480,scene:'village',player:{x:341,y:758,dir:'up'}
+    }));
+  });
+  await page.goto(VILLAGE6);
+  await expect(page.locator('#questTitle')).toHaveText('다시 물이 흐르도록');
+  await page.waitForFunction(()=>window.FishingAquariumDebug.camera().y>170);
+  await clickWorld(page,341,726);
+  await expect(page.locator('#modalContent')).toContainText('여과장치');
+  await page.locator('#modalClose').click();
+  await expect(page.locator('#questTitle')).toHaveText('첫 번째 생명');
+
+  async function walk(axis,coordinate){
+    const from=await page.evaluate(axis=>window.FishingAquariumDebug.player()[axis],axis);
+    const sign=Math.sign(coordinate-from);
+    if(!sign)return;
+    const key=axis==='x'?(sign>0?'KeyD':'KeyA'):(sign>0?'KeyS':'KeyW');
+    await page.keyboard.down(key);
+    try{
+      await page.waitForFunction(({axis,coordinate,sign})=>(window.FishingAquariumDebug.player()[axis]-coordinate)*sign>=0,{axis,coordinate,sign},{timeout:10000});
+    }finally{await page.keyboard.up(key);}
+  }
+  await walk('x',475);
+  await walk('y',479);
+  await walk('x',878);
+  const canvas=page.locator('#worldCanvas');
+  await canvas.hover({position:{x:1000,y:360}});
+  await page.mouse.down();
+  await expect(page.locator('#castDepthHint')).toHaveText(/.+ · .+/);
+  await page.mouse.up();
+  await expect(page.locator('#fishingOverlay')).toBeVisible({timeout:6000});
+  await trackFishingState(page);
+  await expect(page.locator('#fishingOverlay')).toBeHidden();
+  await expect(page.locator('#questTitle')).toHaveText('첫 번째 전시');
+  await walk('x',544);
+  await walk('y',319);
+  await clickWorld(page,544,263);
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
+  await walk('x',300);
+  await walk('y',471);
+  await walk('x',356);
+  await clickWorld(page,356,398);
+  await page.locator('[data-action="tankAdd"]').first().click();
+  await page.locator('#modalClose').click();
+  await expect(page.locator('#questTitle')).toHaveText('작은 재개장');
+  await page.reload();
+  await expect(page.locator('#questTitle')).toHaveText('작은 재개장');
 });

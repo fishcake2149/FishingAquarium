@@ -30,7 +30,7 @@
   });
   const houses=['house-small','house-standard','house-large','house-wood'];
   const furnishings=['bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table'];
-  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit',...furnishings,...houses];
+  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses];
   function prop(id,asset,x,y,w,h,solid=true){
     return{id:'custom:'+id,asset,x,y,w,h,collision:solid?{x:4,y:6,w:w-8,h:h-10}:null};
   }
@@ -49,14 +49,18 @@
     const tiles={};
     const paint=(x,y,w,h,type)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)tiles[i+','+j]=type;};
     paint(2,10,22,2,'dirt');paint(10,4,2,20,'dirt');paint(8,10,8,6,'stone');
+    paint(2,5,8,2,'stone');paint(5,7,2,4,'dirt');
     paint(3,18,20,2,'dirt');paint(19,8,3,13,'dirt');paint(22,13,7,2,'stone');
+    paint(28,15,2,6,'sand');
     for(let y=7;y<=23;y++)for(let x=29;x<=38;x++){
       const d=((x-33.5)/5.4)**2+((y-15)/8.6)**2;
       if(d<=1)tiles[x+','+y]=d>.65?'near':d>.28?'mid':'far';
     }
     const objects=[{id:'spawn:player',x:368,y:480,w:24,h:32},
       {...prop('placeholder','aquarium',426,100,236,176),id:'building:aquarium'},
-      {...prop('placeholder','shop',513,500,146,112),id:'building:shop'}];
+      {...prop('placeholder','shop',513,500,146,112),id:'building:shop'},
+      {...prop('bus-stop','bus-stop',82,98,94,80,false),collision:{x:9,y:49,w:71,h:25}},
+      {...prop('bus','bus',190,126,119,67,false),collision:{x:5,y:29,w:108,h:35}}];
     const homeSpecs=[
       ['rohan','house-small',95,204,113,108],['yotri','house-wood',216,198,104,110],
       ['luka','house-standard',100,465,115,100],['workshop','house-large',254,575,145,119],
@@ -66,7 +70,7 @@
     const people=[['rohan',786,459],['yotri',695,400],['luka',265,352],['bruno',341,726],['resident1',368,408],['resident2',475,585],['resident3',188,591]];
     for(const [id,x,y] of people)objects.push({id:'npc:'+id,x,y,w:26,h:36});
     const decor=[
-      ['tree',38,89,108,130],['tree',321,95,96,116],['pine',666,42,103,140],['tree',739,197,129,133],
+      ['tree',9,106,73,95],['tree',321,95,96,116],['pine',666,42,103,140],['tree',739,197,129,133],
       ['tree',871,87,120,145],['pine',1141,54,101,130],['rock',972,663,54,46],['tree',1139,709,110,130],
       ['tree',613,698,126,130],['tree',12,287,73,90],['pine',15,720,93,131],['pine',735,676,88,113],
       ['bench',409,429,64,37],['bench',844,445,61,37],['lamp',505,351,28,52],['lamp',331,522,28,49],
@@ -81,15 +85,86 @@
       shop:{width:1088,height:768,objects:[prop('shop-rod','rod',301,148,40,69,false),prop('shop-rug','rug',460,435,136,78,false),prop('shop-plant','plant',739,420,36,47)]}
     }};
   }
-  const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
+  const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',sand:'#e7bf82',wood:'#bc844e',ceramic:'#dbb69e',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
-  function drawTiles(ctx,data,x=0,y=0){
+  const terrainTextures = ['grass','dirt','stone','sand','wood','ceramic'];
+  const tileImages = new Map();
+  const tileRoot = new URL('../assets/pixel/',document.currentScript.src);
+  const tilesReady = Promise.all(terrainTextures.map(type=>new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>{tileImages.set(type,image);resolve();};
+    image.onerror=resolve;
+    image.src=new URL('tile-'+type+'.png',tileRoot);
+  })));
+  const waterTile=type=>['near','mid','far'].includes(type);
+  function paintTexture(ctx,type,tx,ty,x,y){
+    const image=tileImages.get(type);
+    if(!image){ctx.fillStyle=tileColors[type];ctx.fillRect(x,y,32,32);return;}
+    // Alternating mirrored blocks preserve their shared outer pixels.
+    const offset=n=>((n%8)+8)%8;
+    const u=offset(tx),v=offset(ty), flipX=u>=4,flipY=v>=4;
+    ctx.save();
+    ctx.translate(x+(flipX?32:0),y+(flipY?32:0));
+    ctx.scale(flipX?-1:1,flipY?-1:1);
+    ctx.drawImage(image,(flipX?7-u:u)*32,(flipY?7-v:v)*32,32,32,0,0,32,32);
+    ctx.restore();
+  }
+  const edgeCache=new Map();
+  function pathEdge(mask){
+    const key=mask;
+    if(edgeCache.has(key))return edgeCache.get(key);
+    const sample=document.createElement('canvas');sample.width=sample.height=32;
+    const alpha=sample.getContext('2d');
+    const bits=alpha.createImageData(32,32);
+    for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+      const texture=3+((x*11+y*7+(x*y)%11)%5);
+      const side=(mask&1&&y<texture)||(mask&2&&31-x<texture)||(mask&4&&31-y<texture)||(mask&8&&x<texture);
+      const corner=(mask&16&&x+y<texture)||(mask&32&&31-x+y<texture)||(mask&64&&62-x-y<texture)||(mask&128&&31-y+x<texture);
+      if(side||corner)bits.data[(y*32+x)*4+3]=255;
+    }
+    alpha.putImageData(bits,0,0);
+    edgeCache.set(key,sample);
+    return sample;
+  }
+  const edgeTile=document.createElement('canvas');edgeTile.width=edgeTile.height=32;
+  const edgeCtx=edgeTile.getContext('2d');
+  function drawTerrainTile(ctx,type,tx,ty,x,y,tiles,base){
+    paintTexture(ctx,type,tx,ty,x,y);
+    if(base!=='grass'||!['dirt','stone','sand'].includes(type))return;
+    const grass=(a,b)=>(tiles[a+','+b]||base)==='grass';
+    const mask=[[0,-1],[1,0],[0,1],[-1,0],[-1,-1],[1,-1],[1,1],[-1,1]]
+      .reduce((bits,[dx,dy],i)=>grass(tx+dx,ty+dy)?bits|(1<<i):bits,0);
+    if(!mask)return;
+    edgeCtx.clearRect(0,0,32,32);
+    paintTexture(edgeCtx,'grass',tx,ty,0,0);
+    edgeCtx.globalCompositeOperation='destination-in';
+    edgeCtx.drawImage(pathEdge(mask),0,0);
+    edgeCtx.globalCompositeOperation='source-over';
+    ctx.drawImage(edgeTile,x,y);
+  }
+  function drawFloor(ctx,type,rect,cameraX=0,cameraY=0,worldViewport=true){
+    const {x,y,w,h}=rect;
+    const transform=ctx.getTransform();
+    const originX=worldViewport?cameraX:(-transform.e/transform.a);
+    const originY=worldViewport?cameraY:(-transform.f/transform.d);
+    const width=ctx.canvas.width/(worldViewport?1:transform.a);
+    const height=ctx.canvas.height/(worldViewport?1:transform.d);
+    const left=Math.max(Math.floor(x/32),Math.floor(originX/32));
+    const top=Math.max(Math.floor(y/32),Math.floor(originY/32));
+    const right=Math.min(Math.ceil((x+w)/32),Math.ceil((originX+width)/32)+1);
+    const bottom=Math.min(Math.ceil((y+h)/32),Math.ceil((originY+height)/32)+1);
+    ctx.save();ctx.beginPath();ctx.rect(x-cameraX,y-cameraY,w,h);ctx.clip();
+    for(let ty=top;ty<bottom;ty++)for(let tx=left;tx<right;tx++)paintTexture(ctx,type,tx,ty,tx*32-cameraX,ty*32-cameraY);
+    ctx.restore();
+  }
+  function drawTiles(ctx,data,x=0,y=0,base,cull=true){
     for(const [key,type] of Object.entries(data?.tiles||{})){
       const [tx,ty]=key.split(',').map(Number), px=tx*32-x,py=ty*32-y;
-      ctx.fillStyle=tileColors[type];ctx.fillRect(px,py,32,32);
-      if(!['near','mid','far'].includes(type))continue;
+      if(cull&&(px+32<0||py+32<0||px>=ctx.canvas.width||py>=ctx.canvas.height))continue;
+      drawTerrainTile(ctx,type,tx,ty,px,py,data.tiles,base);
+      if(!waterTile(type))continue;
       ctx.fillStyle='#b5d8ad';
-      const land=(a,b)=>!['near','mid','far'].includes(data.tiles[a+','+b]);
+      const land=(a,b)=>!waterTile(data.tiles[a+','+b]);
       if(land(tx,ty-1))ctx.fillRect(px,py,32,2);
       if(land(tx,ty+1))ctx.fillRect(px,py+30,32,2);
       if(land(tx-1,ty))ctx.fillRect(px,py,2,32);
@@ -98,6 +173,16 @@
   }
   const builtIn=/^(building|rock|tree|pine|flower|npc|fixture|spawn):[a-zA-Z0-9-]+$/;
   const finite=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
+  function validateTiles(data,output,allowWater){
+    if(data.tiles==null)return;
+    if(typeof data.tiles!=='object'||Array.isArray(data.tiles)||Object.keys(data.tiles).length>65536)throw new Error('타일 목록이 잘못되었습니다.');
+    output.tiles={};
+    for(const [key,value] of Object.entries(data.tiles)){
+      if(!/^\d{1,3},\d{1,3}$/.test(key)||!Object.hasOwn(tileColors,value)||(!allowWater&&waterTile(value)))throw new Error('타일 좌표 또는 종류를 확인하세요.');
+      const [x,y]=key.split(',').map(Number);
+      if(x*32<data.width&&y*32<data.height)output.tiles[x+','+y]=value;
+    }
+  }
   function validate(raw) {
     if(raw?.version!==1 || !raw.scenes) throw new Error('지원하지 않는 맵 형식입니다.');
     const result={version:1,scenes:{}};
@@ -132,6 +217,7 @@
             if(c&&(!finite(c.x,-2048,2048)||!finite(c.y,-2048,2048)||!finite(c.w,1,2048)||!finite(c.h,1,2048)))throw new Error('주택 내부 충돌을 확인하세요.');
             return{id:item.id,asset:item.asset,x:item.x,y:item.y,w:item.w,h:item.h,depth:0,path:[],collision:c?{x:c.x,y:c.y,w:c.w,h:c.h}:null};
           })};
+          validateTiles(room,clean.room,false);
         }
         return clean;
       });
@@ -140,18 +226,11 @@
         const output=result.scenes[scene];
         if(data.blank===true)output.blank=true;
         if(data.hidePond===true)output.hidePond=true;
-        if(data.tiles!=null){
-          if(typeof data.tiles!=='object'||Array.isArray(data.tiles)||Object.keys(data.tiles).length>65536)throw new Error('타일 목록이 잘못되었습니다.');
-          output.tiles={};
-          for(const [key,value] of Object.entries(data.tiles)){
-            if(!/^\d{1,3},\d{1,3}$/.test(key)||!Object.hasOwn(tileColors,value))throw new Error('타일 좌표 또는 종류를 확인하세요.');
-            const [x,y]=key.split(',').map(Number);
-            if(x*32<data.width&&y*32<data.height)output.tiles[x+','+y]=value;
-          }
-        }
+
       }
+      validateTiles(data,result.scenes[scene],scene==='village');
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,drawTiles,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,drawTiles,drawFloor,tilesReady,validate});
 })();
