@@ -1,13 +1,11 @@
 name: Apply v3.2 gameplay and map fixes
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/apply-v32-user-fixes.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
   patch:
+    if: ${{ github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

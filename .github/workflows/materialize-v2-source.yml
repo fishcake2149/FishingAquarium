@@ -1,10 +1,6 @@
 name: Materialize v2 readable source
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/materialize-v2-source.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,6 +8,7 @@ permissions:
 
 jobs:
   materialize:
+    if: ${{ github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

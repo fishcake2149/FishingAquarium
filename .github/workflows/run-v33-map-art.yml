@@ -1,11 +1,6 @@
 name: Run v3.3 map art patch
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/apply_v33_map_art.py'
-      - '.github/workflows/run-v33-map-art.yml'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +8,7 @@ permissions:
 
 jobs:
   patch:
+    if: ${{ github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
