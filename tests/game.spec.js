@@ -2,6 +2,72 @@ const { test, expect } = require('@playwright/test');
 
 const SAVE_KEY = 'fishingAquarium_v31';
 
+test('맵 에디터에서 배치, 드래그, 리사이즈, 복제, 삭제, 이력과 저장을 검증한다', async ({page},testInfo)=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  await page.locator('#scene').selectOption('aquarium');
+  await page.locator('#palette').getByRole('button',{name:'바위',exact:true}).click();
+  const canvas=page.locator('#canvas');
+  await canvas.click({position:{x:330,y:380}});
+  await expect(page.locator('#properties p')).toHaveText(/^custom:/);
+  const x=page.locator('#properties').getByLabel('X',{exact:true});
+  const w=page.locator('#properties').getByLabel('너비',{exact:true});
+  const initial=await x.inputValue();
+  const bounds=await canvas.boundingBox();
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  await page.mouse.wheel(0,-400);
+  await page.locator('#objects [data-object^="custom:"]').click();
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2+30,{steps:5});
+  await page.mouse.up();
+  await expect(x).not.toHaveValue(initial);
+  await w.fill('96');await w.press('Tab');
+  await expect(w).toHaveValue('96');
+  await page.locator('#duplicate').click();
+  await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(2);
+  await page.locator('#delete').click();
+  await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(1);
+  await page.locator('#undo').click();
+  await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(2);
+  await page.locator('#redo').click();
+  await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(1);
+  await page.locator('#save').click();
+  const download=page.waitForEvent('download');
+  await page.locator('#export').click();
+  const file=await (await download).path();
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('저장한 초안');
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#status')).toHaveText('JSON을 불러왔습니다.');
+  await page.locator('#scene').selectOption('aquarium');
+  await expect(page.locator('#objects [data-object^="custom:"]')).toHaveCount(1);
+  await page.locator('#objects [data-object="fixture:tank"]').click();
+  await page.locator('#fit').click();
+  await page.screenshot({path:testInfo.outputPath('map-editor.png')});
+  const popup=page.waitForEvent('popup');
+  await page.locator('#play').click();
+  const game=await popup;
+  await game.waitForURL(/map=draft&start=aquarium/);
+  await expect(game.locator('#worldCanvas')).toBeVisible();
+  await expect.poll(()=>game.evaluate(()=>window.FishingAquariumDebug?.viewport().scene)).toBe('aquarium');
+});
+
+test('편집한 충돌 사각형이 플레이어 이동을 막는다',async({page})=>{
+  await page.addInitScript(()=>{
+    const map={version:1,scenes:{
+      village:{width:3584,height:2304,objects:[{id:'custom:barrier',asset:'rock',x:248,y:440,w:32,h:96,collision:{x:0,y:0,w:32,h:96}}]},
+      aquarium:{width:1472,height:864,objects:[]}
+    }};
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify(map));
+  });
+  await page.goto('/prototype/v3/?map=draft&start=village');
+  await expect(page.locator('#worldCanvas')).toBeVisible();
+  await page.keyboard.down('KeyD');await page.waitForTimeout(500);await page.keyboard.up('KeyD');
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapPlay_v1'))?.player.x),{timeout:8000}).toBeGreaterThan(224);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapPlay_v1')).player.x)).toBeLessThan(248);
+});
+
 test('PC 테스트 페이지는 배포 저장과 분리되고 오래된 좌표를 복구한다', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -104,7 +170,7 @@ async function openDeterministicFishing(page, randomValue) {
   const canvas = page.locator('#worldCanvas');
   await canvas.hover({ position: { x: 640, y: 360 } });
   await page.mouse.down();
-  await page.waitForTimeout(400);
+  await expect(page.locator('#castDepthHint')).toHaveText(/.+ · .+/);
   await page.mouse.up();
   await expect(page.locator('#fishingOverlay')).toBeVisible({ timeout: 6_000 });
 }
