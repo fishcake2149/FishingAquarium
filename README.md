@@ -44,6 +44,9 @@ npm test
 | `prototype/v3/index.html` | 현재 게임 문서 |
 | `prototype/v3/styles.css` | 현재 게임 UI 스타일 |
 | `prototype/v3/game-v31-source.js` | 현재 게임 런타임 |
+| `prototype/v3/modules/game-data.js` | 생물·아이템·장비·밸런스 데이터 |
+| `prototype/v3/modules/game-rules.js` | 출현·크기·경제·낚시 결과 순수 규칙 |
+| `prototype/v3/modules/rendering.js` | Canvas 렌더링 기초 계층과 asset 슬롯 |
 
 ### 보존 파일 및 레거시
 
@@ -69,4 +72,5 @@ npm test
 - 기존 파일은 삭제하지 않고 먼저 보존 목적을 문서화합니다.
 - 모든 변경은 개발 브랜치와 Pull Request를 통해 검토합니다.
 
-상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`를 참고하세요.
+상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`, 2단계 모듈화
+경계는 `docs/MODULARIZATION_STAGE2.md`를 참고하세요.

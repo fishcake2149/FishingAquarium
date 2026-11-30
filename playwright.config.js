@@ -6,6 +6,7 @@ const systemChromium = process.env.CHROMIUM_PATH ||
 
 module.exports = defineConfig({
   testDir: './tests',
+  testMatch: 'game.spec.js',
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,

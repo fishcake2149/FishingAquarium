@@ -5,9 +5,10 @@
   "description": "FishingAquarium v3.1 baseline and browser regression tests",
   "scripts": {
     "serve": "python3 -m http.server 4173 --bind 127.0.0.1",
-    "test:syntax": "node --check prototype/v3/game-v31-source.js",
+    "test:syntax": "node --check prototype/v3/modules/game-data.js && node --check prototype/v3/modules/game-rules.js && node --check prototype/v3/modules/rendering.js && node --check prototype/v3/game-v31-source.js",
+    "test:unit": "node --test tests/unit/*.test.js",
     "test:browser": "playwright test",
-    "test": "npm run test:syntax && npm run test:browser"
+    "test": "npm run test:syntax && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {
     "@playwright/test": "1.57.0"
