@@ -29,7 +29,58 @@
     resident3:{hours:[0,15],inside:[31,57],outside:[38,64]}
   });
   const houses=['house-small','house-standard','house-large','house-wood'];
-  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','bench','plant','grass','dirt','stone','water','wall','floor','exit',...houses];
+  const furnishings=['bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table'];
+  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit',...furnishings,...houses];
+  function prop(id,asset,x,y,w,h,solid=true){
+    return{id:'custom:'+id,asset,x,y,w,h,collision:solid?{x:4,y:6,w:w-8,h:h-10}:null};
+  }
+  const rooms=[
+    [352,288,[['bed',40,36,52,74],['rod',116,34,42,52],['shelf',247,37,48,50],['table',228,126,48,45],['chair',286,134,30,36],['rug',126,124,80,46,false]]],
+    [384,320,[['shelf',36,33,62,70],['desk',249,36,64,45],['bed',48,141,55,70],['lamp',298,133,25,51],['rug',150,132,86,55,false]]],
+    [320,320,[['kitchen',38,36,68,44],['table',188,69,60,46],['chair',248,88,28,36],['bed',37,139,48,67],['plant',245,171,32,38]]],
+    [416,320,[['desk',36,38,88,58],['shelf',313,37,55,72],['chair',84,111,36,38],['rod',322,144,48,58],['bench',49,188,78,37],['rug',164,111,112,77,false]]],
+    [352,320,[['bed',247,39,55,73],['kitchen',38,39,88,49],['plant',48,169,38,40],['table',236,170,60,48],['rug',122,122,100,52,false]]]
+  ];
+  function houseRoom(index){
+    const [width,height,items]=rooms[index%rooms.length];
+    return {width,height,objects:items.map(([asset,x,y,w,h,solid],i)=>prop('furniture-'+i,asset,x,y,w,h,solid))};
+  }
+  function villagePreset(){
+    const tiles={};
+    const paint=(x,y,w,h,type)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)tiles[i+','+j]=type;};
+    paint(2,10,22,2,'dirt');paint(10,4,2,20,'dirt');paint(8,10,8,6,'stone');
+    paint(3,18,20,2,'dirt');paint(19,8,3,13,'dirt');paint(22,13,7,2,'stone');
+    for(let y=7;y<=23;y++)for(let x=29;x<=38;x++){
+      const d=((x-33.5)/5.4)**2+((y-15)/8.6)**2;
+      if(d<=1)tiles[x+','+y]=d>.65?'near':d>.28?'mid':'far';
+    }
+    const objects=[{id:'spawn:player',x:368,y:480,w:24,h:32},
+      {...prop('placeholder','aquarium',426,100,236,176),id:'building:aquarium'},
+      {...prop('placeholder','shop',513,500,146,112),id:'building:shop'}];
+    const homeSpecs=[
+      ['rohan','house-small',95,204,113,108],['yotri','house-wood',216,198,104,110],
+      ['luka','house-standard',100,465,115,100],['workshop','house-large',254,575,145,119],
+      ['resident','house-standard',79,640,131,102]
+    ];
+    homeSpecs.forEach(([id,asset,x,y,w,h],i)=>objects.push({...prop(id,asset,x,y,w,h),room:houseRoom(i)}));
+    const people=[['rohan',786,459],['yotri',695,400],['luka',265,352],['bruno',341,726],['resident1',368,408],['resident2',475,585],['resident3',188,591]];
+    for(const [id,x,y] of people)objects.push({id:'npc:'+id,x,y,w:26,h:36});
+    const decor=[
+      ['tree',38,89,108,130],['tree',321,95,96,116],['pine',666,42,103,140],['tree',739,197,129,133],
+      ['tree',871,87,120,145],['pine',1141,54,101,130],['rock',972,663,54,46],['tree',1139,709,110,130],
+      ['tree',613,698,126,130],['tree',12,287,73,90],['pine',15,720,93,131],['pine',735,676,88,113],
+      ['bench',409,429,64,37],['bench',844,445,61,37],['lamp',505,351,28,52],['lamp',331,522,28,49],
+      ['lamp',831,401,30,50],['plant',408,267,36,42],['plant',658,265,34,42],['plant',506,586,34,41],
+      ['fence',51,389,91,40],['fence',684,594,80,34],['fence',789,596,80,34],['plant',297,369,31,42],
+      ['plant',490,459,32,42],['rock',251,84,56,39],['tree',1017,739,94,111]
+    ];
+    decor.forEach(([asset,x,y,w,h],i)=>objects.push(prop('garden-'+i,asset,x,y,w,h,false)));
+    return {version:1,scenes:{
+      village:{blank:true,width:1280,height:896,objects,tiles},
+      aquarium:{width:1472,height:864,objects:[prop('waiting-bench','bench',159,516,85,47),prop('lobby-plant','plant',645,475,44,55),prop('lobby-rug','rug',334,577,181,88,false)]},
+      shop:{width:1088,height:768,objects:[prop('shop-rod','rod',301,148,40,69,false),prop('shop-rug','rug',460,435,136,78,false),prop('shop-plant','plant',739,420,36,47)]}
+    }};
+  }
   const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
   function drawTiles(ctx,data,x=0,y=0){
@@ -102,5 +153,5 @@
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,drawTiles,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,drawTiles,validate});
 })();

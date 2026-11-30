@@ -2,7 +2,7 @@
   'use strict';
   const scenes = window.FishingAquariumScenes;
   const base = new URL('../assets/pixel/', document.currentScript.src);
-  const ids = ['player', 'tree', 'pine', 'rock', 'shop', 'aquarium', 'tank', 'small-tank', 'fish', 'shrimp', 'bait', 'ice','house-small','house-standard','house-large','house-wood'];
+  const ids = ['player', 'tree', 'pine', 'rock', 'shop', 'aquarium', 'tank', 'small-tank', 'fish', 'shrimp', 'bait', 'ice','bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table','house-small','house-standard','house-large','house-wood'];
   const manifest = Object.fromEntries(ids.map(id => [id, new URL(id + '.png', base).href]));
   const loader = scenes.createImageAssetLoader();
   const images = new Map();

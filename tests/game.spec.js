@@ -1,6 +1,111 @@
 const { test, expect } = require('@playwright/test');
 
 const SAVE_KEY = 'fishingAquarium_v31';
+const VILLAGE6='/prototype/v3/?map=village6';
+
+async function clickWorld(page,x,y){
+  const canvas=page.locator('#worldCanvas');
+  const point=await canvas.evaluate((el,{x,y})=>{
+    const c=window.FishingAquariumDebug.camera(),r=el.getBoundingClientRect();
+    return{x:(x-c.x)*r.width/el.width,y:(y-c.y)*r.height/el.height};
+  },{x,y});
+  await canvas.click({position:point});
+}
+
+const newBuildings=[
+  ['aquarium',544,276,192,736],['shop',586,612,544,704],
+  ['rohan',151,312,176,252],['yotri',268,308,192,284],['luka',157,565,160,284],
+  ['workshop',326,694,208,284],['resident',144,742,176,284]
+];
+for(const [id,x,bottom,exitX,exitY] of newBuildings){
+  test('6단계 건물 입장·이동·퇴장 '+id,async({page},info)=>{
+    await page.addInitScript(({x,bottom})=>localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+      version:31,absoluteMinutes:540,scene:'village',player:{x,y:bottom+40,dir:'up'},
+      story:{stage:2,firstTankRepaired:true},aquarium:{displayed:{crucian:2,shrimp:1}}
+    })),{x,bottom});
+    await page.goto(VILLAGE6);
+    await expect(page.locator('#worldCanvas')).toBeVisible();
+    await page.waitForFunction(()=>{
+      const debug=window.FishingAquariumDebug;
+      const y=debug.player().y,h=debug.viewport().height;
+      return Math.abs(debug.camera().y-Math.max(0,Math.min(896-h,y-h/2)))<2;
+    });
+    await clickWorld(page,x,bottom-16);
+    const inside=['shop','aquarium'].includes(id)?id:'home';
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe(inside);
+    const blocked=await page.evaluate(({id,inside})=>{
+      const map=window.FishingAquariumMap.villagePreset();
+      const items=inside==='home'?map.scenes.village.objects.find(o=>o.id==='custom:'+id).room.objects:map.scenes[inside].objects;
+      return items.filter(o=>o.collision).every(o=>!window.FishingAquariumDebug.canStand(o.x+o.collision.x+o.collision.w/2,o.y+o.collision.y+o.collision.h/2));
+    },{id,inside});
+    expect(blocked).toBe(true);
+    await page.screenshot({path:info.outputPath(id+'.png')});
+    const start=await page.evaluate(()=>window.FishingAquariumDebug.player().x);
+    await page.keyboard.down('KeyA');await page.waitForTimeout(180);await page.keyboard.up('KeyA');
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.player().x)).toBeLessThan(start);
+    await clickWorld(page,exitX,exitY);
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+    const outside=await page.evaluate(()=>window.FishingAquariumDebug.player());
+    expect(outside.x).toBeCloseTo(x,0);
+    expect(outside.y).toBeCloseTo(bottom+40,-1);
+  });
+}
+
+test('6단계 전체 지도 프리셋이 편집기에서 열리고 저장된다',async({page},info)=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#village6').click();
+  await expect(page.locator('#status')).toContainText('6단계 마을 프리셋');
+  await page.locator('#save').click();
+  await expect(page.locator('#warnings')).not.toContainText('누락');
+  await expect(page.locator('#warnings')).not.toContainText('통로를 확인');
+  await page.screenshot({path:info.outputPath('village-overview.png')});
+});
+
+test('6단계 광장에서 주요 시설과 연못까지 걷는 경로가 있다',async({page})=>{
+  await page.goto(VILLAGE6);
+  await expect(page.locator('#worldCanvas')).toBeVisible();
+  expect(await page.evaluate(()=>{
+    const stand=window.FishingAquariumDebug.canStand;
+    const route=[[368,480]],seen=new Set(['368,480']);
+    for(let i=0;i<route.length;i++){
+      const [x,y]=route[i];
+      for(const [dx,dy] of [[16,0],[-16,0],[0,16],[0,-16]]){
+        const a=x+dx,b=y+dy,key=a+','+b;
+        if(!seen.has(key)&&stand(a,b)&&stand(x+dx/2,y+dy/2)){seen.add(key);route.push([a,b]);}
+      }
+    }
+    return [[544,316],[586,652],[151,352],[268,348],[157,605],[326,734],[144,782],[897,480]].every(([x,y])=>route.some(([a,b])=>Math.hypot(x-a,y-b)<20));
+  })).toBe(true);
+});
+
+test('6단계 브루노 튜토리얼 대화가 열린다',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+    version:31,absoluteMinutes:540,scene:'village',player:{x:341,y:758,dir:'up'}
+  })));
+  await page.goto(VILLAGE6);
+  await expect(page.locator('#interactionHint')).toContainText('브루노');
+  await clickWorld(page,341,726);
+  await expect(page.locator('#modalContent')).toContainText('브루노');
+  await expect(page.locator('#modalContent')).toContainText('여과장치');
+});
+
+test('6단계 연못에서 낚시 미니게임에 진입한다',async({page})=>{
+  await page.addInitScript(()=>{
+    Math.random=()=>.3;
+    localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+      version:31,absoluteMinutes:540,scene:'village',player:{x:878,y:480,dir:'right'},
+      story:{stage:1,firstTankRepaired:true}
+    }));
+  });
+  await page.goto(VILLAGE6);
+  await page.locator('#worldCanvas').hover({position:{x:640,y:360}});
+  await page.mouse.down();
+  await expect(page.locator('#castDepthHint')).toHaveText(/.+ · .+/);
+  await page.mouse.up();
+  await expect(page.locator('#fishingOverlay')).toBeVisible({timeout:6000});
+});
 
 test('빈 마을을 만들고 타일과 개별 주택 내부를 저장한다',async({page},info)=>{
   await page.goto('/editor/');
@@ -44,7 +149,7 @@ test('새 마을의 주택에 들어갔다가 원래 문 앞으로 돌아온다'
   const canvas=page.locator('#worldCanvas');
   await canvas.click({position:{x:240,y:330}});
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('home');
-  await canvas.click({position:{x:256,y:286}});
+  await clickWorld(page,256,286);
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
 });
 
