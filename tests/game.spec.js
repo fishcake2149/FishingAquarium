@@ -95,7 +95,12 @@ test('NPC 상호작용으로 브루노 대화가 열린다', async ({ page }) =>
   await page.goto('/prototype/v3/');
   await expect(page.locator('#interactionHint')).toContainText('브루노와 대화');
 
-  await page.locator('#worldCanvas').click({ position: { x: 640, y: 386 } });
+  for (let attempt = 0; attempt < 5 && !await page.locator('#modalLayer').isVisible(); attempt++) {
+    const bruno = await page.evaluate(() => window.FishingAquariumDebug.npcCanvasPosition('bruno'));
+    expect(bruno).not.toBeNull();
+    await page.locator('#worldCanvas').click({ position: bruno });
+    await page.waitForTimeout(50);
+  }
 
   await expect(page.locator('#modalLayer')).toBeVisible();
   await expect(page.locator('#modalContent')).toContainText('브루노');
