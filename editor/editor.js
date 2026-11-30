@@ -1,0 +1,248 @@
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const map=window.FishingAquariumMap;
+  const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
+  const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
+  const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
+  const images=new Map();
+  const canvas=$('canvas'),ctx=canvas.getContext('2d');
+  let baseline,draft,scene='village',undo=[],redo=[],selected=new Set(),mode='select',asset=null,drag=null;
+  let view={x:16,y:16,scale:1};
+  const clone=structuredClone;
+  const say=value=>{$('status').textContent=value;};
+  const current=()=>draft.scenes[scene];
+  const byId=id=>current().objects.find(o=>o.id===id);
+  function objects(){
+    const edits=new Map(current().objects.map(o=>[o.id,o]));
+    return [...baseline.scenes[scene].objects.map(o=>edits.get(o.id)||o),...current().objects.filter(o=>o.id.startsWith('custom:'))].filter(o=>!o.removed);
+  }
+  const active=()=>objects().filter(o=>selected.has(o.id));
+  const critical=id=>/^(spawn:|npc:|building:(aquarium|shop|workshop)$|fixture:(tank|exit|desk|wall-))/.test(id);
+  const collision=o=>o.collision&&{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y};
+  const contains=(o,p)=>p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h;
+  const put=o=>{const index=current().objects.findIndex(v=>v.id===o.id);if(index<0)current().objects.push(o);else current().objects[index]=o;};
+  const freshId=()=> 'custom:'+crypto.randomUUID();
+  function commit(previous){
+    try{draft=map.validate(draft);}
+    catch(error){draft=previous;refresh();say(error.message);return;}
+    if(JSON.stringify(previous)!==JSON.stringify(draft)){undo.push(previous);if(undo.length>60)undo.shift();redo=[];}
+    refresh();
+  }
+  function change(fn){const previous=clone(draft);fn();commit(previous);}
+  function history(from,to){if(!from.length)return;to.push(draft);draft=from.pop();refresh();}
+  function button(text,fn){const el=document.createElement('button');el.textContent=text;el.onclick=fn;return el;}
+  const name=o=>labels[o.asset]||({'spawn:player':'플레이어 시작점','fixture:desk':'관리자 책상'}[o.id])||o.id;
+  function field(label,value,fn,min){
+    const el=document.createElement('label');el.append(label);
+    const input=document.createElement('input');input.type='number';input.step='any';input.value=value;if(min!=null)input.min=min;
+    input.onchange=()=>{if(input.value===''){input.value=value;return;}fn(input.valueAsNumber);};
+    el.append(input);return el;
+  }
+  function refresh(){
+    if(!draft)return;
+    const list=objects(), selection=active(), o=selection[0];
+    const search=$('search').value.toLowerCase();
+    $('objects').replaceChildren(...list.filter(o=>(name(o)+' '+o.id).toLowerCase().includes(search)).map(o=>{
+      const node=button(name(o)+' · '+o.id,e=>{choose(o.id,e.shiftKey);if(!e.shiftKey)center(o);});
+      node.dataset.object=o.id;if(selected.has(o.id))node.className='primary';return node;
+    }));
+    $('mapWidth').value=current().width;$('mapHeight').value=current().height;
+    const panel=$('properties');panel.replaceChildren();
+    if(o){
+      const title=document.createElement('p');title.textContent=selection.length>1?selection.length+'개 선택':o.id;panel.append(title);
+      const fields=document.createElement('div');fields.className='fields';panel.append(fields);
+      for(const [key,label] of [['x','X'],['y','Y'],['w','너비'],['h','높이'],['depth','렌더 기준점 Y 오프셋']]){
+        fields.append(field(label,o[key],value=>change(()=>put({...o,[key]:value})),key==='w'||key==='h'?1:undefined));
+      }
+      const enable=document.createElement('label'), check=document.createElement('input');
+      check.type='checkbox';check.checked=!!o.collision;
+      check.onchange=()=>change(()=>put({...o,collision:check.checked?{x:0,y:0,w:o.w,h:o.h}:null}));
+      enable.append(check,' 충돌 사용');panel.append(enable);
+      if(o.collision) for(const [key,label] of [['x','충돌 X'],['y','충돌 Y'],['w','충돌 너비'],['h','충돌 높이']]){
+        fields.append(field(label,o.collision[key],value=>change(()=>put({...o,collision:{...o.collision,[key]:value}})),key==='w'||key==='h'?1:undefined));
+      }
+      if(o.id.startsWith('npc:')){
+        panel.append(button('마지막 경유점 삭제',()=>change(()=>put({...o,path:o.path.slice(0,-1)}))));
+        for(const [index,p] of o.path.entries()){
+          const point=document.createElement('div');point.className='fields';
+          for(const axis of ['x','y'])point.append(field((index+1)+' '+axis.toUpperCase(),p[axis],value=>change(()=>put({...o,path:o.path.map((v,i)=>i===index?{...v,[axis]:value}:v)})),0));
+          panel.append(point);
+        }
+      }
+    }
+    $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+    $('duplicate').disabled=!selection.some(o=>o.asset);$('delete').disabled=!selection.some(o=>!critical(o.id));
+    $('warnings').replaceChildren(...warnings(list).map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
+    draw();
+  }
+  function warnings(list){
+    const notes=[], blockers=list.map(collision).filter(Boolean);
+    for(const o of list){
+      if(o.x+o.w>current().width||o.y+o.h>current().height)notes.push(name(o)+' · 맵 경계 밖');
+      if(o.id==='spawn:player'&&blockers.some(c=>contains(c,o)))notes.push('플레이어 시작점이 충돌 영역에 있습니다.');
+      if(o.asset==='exit'||o.id==='building:aquarium'||o.id==='building:shop'||o.id==='fixture:tank'){
+        const anchors=[.2,.5,.8].map(t=>({x:o.x+o.w*t,y:o.y+o.h+18}));
+        if(anchors.every(p=>p.y>current().height||blockers.some(c=>contains(c,p))))notes.push(name(o)+' · 앞쪽 접근 공간을 확인하세요.');
+      }
+    }
+    return notes.slice(0,30);
+  }
+  function screen(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};}
+  const world=p=>({x:(p.x-view.x)/view.scale,y:(p.y-view.y)/view.scale});
+  const snap=v=>$('snap').checked?Math.round(v/32)*32:Math.round(v);
+  const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+  const point=(p)=>({x:clamp(snap(p.x),0,current().width-1),y:clamp(snap(p.y),0,current().height-1)});
+  const order=(a,b)=>Number(!colors[a.asset])-Number(!colors[b.asset])||a.y+a.h+a.depth-b.y-b.h-b.depth;
+  function draw(){
+    if(!draft)return;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#102319';ctx.fillRect(0,0,w,h);
+    ctx.setTransform(view.scale,0,0,view.scale,view.x,view.y);
+    ctx.imageSmoothingEnabled=false;
+    ctx.fillStyle=scene==='village'?'#719761':'#d7aa8d';ctx.fillRect(0,0,current().width,current().height);
+    if(scene==='village'){
+      const terrain=baseline.terrain;
+      ctx.fillStyle='#284e3a';ctx.fillRect(0,0,current().width,current().height);
+      ctx.fillStyle='#719761';
+      for(const polygon of terrain.land){
+        ctx.beginPath();polygon.forEach(([x,y],i)=>i?ctx.lineTo(x*32,y*32):ctx.moveTo(x*32,y*32));ctx.closePath();ctx.fill();
+      }
+      for(const [keys,color] of [[terrain.paths,'#b89167'],[terrain.roads,'#727676']]){
+        ctx.fillStyle=color;
+        for(const key of keys){const [x,y]=key.split(',').map(Number);ctx.fillRect(x*32,y*32,32,32);}
+      }
+      const {cx,cy,rx,ry}=terrain.pond;
+      ctx.fillStyle='#559eac';ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,2*Math.PI);ctx.fill();
+    }
+    if(view.scale>=.3){
+      ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
+      for(let x=0;x<=current().width;x+=32){ctx.moveTo(x,0);ctx.lineTo(x,current().height);}
+      for(let y=0;y<=current().height;y+=32){ctx.moveTo(0,y);ctx.lineTo(current().width,y);}
+      ctx.stroke();
+    }
+    for(const o of objects().sort(order)){
+      const img=images.get(o.asset);
+      if(img?.complete&&img.naturalWidth)ctx.drawImage(img,o.x,o.y,o.w,o.h);
+      else{ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
+      const c=collision(o);
+      if(c&&$('showHit').checked){ctx.strokeStyle='#ff966b';ctx.lineWidth=1/view.scale;ctx.strokeRect(c.x,c.y,c.w,c.h);}
+      if($('showZones').checked&&/^(building:|fixture:(tank|desk|exit)$)/.test(o.id)){
+        ctx.strokeStyle='#b9e7ff';ctx.lineWidth=1/view.scale;ctx.setLineDash([5/view.scale,4/view.scale]);
+        ctx.strokeRect(o.x-12,o.y-12,o.w+24,o.h+24);ctx.setLineDash([]);
+      }
+      if(!selected.has(o.id))continue;
+      ctx.strokeStyle='#e6ffb0';ctx.lineWidth=2/view.scale;ctx.strokeRect(o.x,o.y,o.w,o.h);
+      ctx.fillStyle='#e6ffb0';ctx.fillRect(o.x+o.w-5/view.scale,o.y+o.h-5/view.scale,10/view.scale,10/view.scale);
+      if(c&&mode==='hit'){ctx.fillStyle='#ff966b';ctx.fillRect(c.x+c.w-5/view.scale,c.y+c.h-5/view.scale,10/view.scale,10/view.scale);}
+      const schedule=o.id.startsWith('npc:')&&map.npcSchedules[o.id.split(':')[1]];
+      const route=o.path.length?o.path:schedule?[schedule.inside,schedule.outside].map(([x,y])=>({x:x*32,y:y*32})):[];
+      if(route.length){
+        ctx.strokeStyle='#f1dd77';ctx.beginPath();ctx.moveTo(o.x,o.y);
+        for(const p of route)ctx.lineTo(p.x,p.y);ctx.stroke();
+        for(const p of route){ctx.fillStyle='#f1dd77';ctx.fillRect(p.x-4/view.scale,p.y-4/view.scale,8/view.scale,8/view.scale);}
+      }
+    }
+    $('zoom').textContent=Math.round(view.scale*100)+'%';
+  }
+  function fit(){
+    view={x:12,y:12,scale:Math.max(.08,Math.min((canvas.clientWidth-24)/current().width,(canvas.clientHeight-24)/current().height,2))};draw();
+  }
+  function center(o){view.x=canvas.clientWidth/2-(o.x+o.w/2)*view.scale;view.y=canvas.clientHeight/2-(o.y+o.h/2)*view.scale;draw();}
+  function choose(id,multi){if(!multi)selected.clear();if(multi&&selected.has(id))selected.delete(id);else selected.add(id);refresh();}
+  function tool(next){mode=next;asset=null;for(const id of ['select','hit','path'])$(id).classList.toggle('primary',id===next);}
+  for(const id of ['select','hit','path'])$(id).onclick=()=>{tool(id);draw();};
+  canvas.onpointerdown=e=>{
+    if(!draft)return;
+    canvas.focus();
+    const s=screen(e),p=world(s),start=point(p),o=active()[0];
+    if(e.button===1||e.button===2){drag={type:'pan',s,view:{...view}};canvas.setPointerCapture(e.pointerId);return;}
+    if(e.button!==0)return;
+    if(asset){
+      const id=freshId(),[w,h]=frames[asset]||[32,32];
+      change(()=>put({id,asset,...start,w,h,depth:0,collision:null,path:[]}));
+      choose(id,false);tool('select');return;
+    }
+    if(mode==='path'&&o?.id.startsWith('npc:')){change(()=>put({...o,path:[...o.path,start]}));return;}
+    const c=o&&collision(o);
+    const corner=r=>r&&Math.abs(p.x-r.x-r.w)<9/view.scale&&Math.abs(p.y-r.y-r.h)<9/view.scale;
+    if(mode==='hit'&&o){
+      drag={type:corner(c)?'hit-size':c&&contains(c,p)?'hit-move':'hit-new',p,start,items:[o],previous:clone(draft)};
+    }else if(o&&corner(o)){
+      drag={type:'size',p,items:[o],previous:clone(draft)};
+    }else{
+      const hit=objects().sort(order).reverse().find(o=>contains(o,p));
+      if(!hit){selected.clear();refresh();return;}
+      if(e.shiftKey||!selected.has(hit.id))choose(hit.id,e.shiftKey);
+      drag={type:'move',p,items:active(),previous:clone(draft)};
+    }
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if(!drag)return;
+    const s=screen(e),p=world(s);
+    if(drag.type==='pan'){view.x=drag.view.x+s.x-drag.s.x;view.y=drag.view.y+s.y-drag.s.y;draw();return;}
+    if(!drag.moved&&Math.hypot(p.x-drag.p.x,p.y-drag.p.y)*view.scale<3)return;
+    drag.moved=true;
+    const dx=p.x-drag.p.x,dy=p.y-drag.p.y;
+    for(const o of drag.items){
+      if(drag.type==='move')put({...o,...point({x:o.x+dx,y:o.y+dy})});
+      if(drag.type==='size')put({...o,w:Math.max(1,snap(o.w+dx)),h:Math.max(1,snap(o.h+dy))});
+      if(drag.type==='hit-size')put({...o,collision:{...o.collision,w:Math.max(1,snap(o.collision.w+dx)),h:Math.max(1,snap(o.collision.h+dy))}});
+      if(drag.type==='hit-move')put({...o,collision:{...o.collision,x:snap(o.collision.x+dx),y:snap(o.collision.y+dy)}});
+      if(drag.type==='hit-new'){
+        const end=point(p);
+        put({...o,collision:{x:Math.min(drag.start.x,end.x)-o.x,y:Math.min(drag.start.y,end.y)-o.y,w:Math.max(1,Math.abs(drag.start.x-end.x)),h:Math.max(1,Math.abs(drag.start.y-end.y))}});
+      }
+    }
+    draw();
+  };
+  canvas.onpointerup=()=>{const previous=drag?.previous,moved=drag?.moved;drag=null;if(previous&&moved)commit(previous);};
+  canvas.onpointercancel=()=>{if(drag?.previous)draft=drag.previous;drag=null;refresh();};
+  canvas.oncontextmenu=e=>e.preventDefault();
+  canvas.addEventListener('wheel',e=>{
+    if(!draft)return;e.preventDefault();
+    const s=screen(e),p=world(s);view.scale=clamp(view.scale*Math.exp(-e.deltaY*.002),.08,5);
+    view.x=s.x-p.x*view.scale;view.y=s.y-p.y*view.scale;draw();
+  },{passive:false});
+  function save(){try{localStorage.setItem(map.storageKey,JSON.stringify(map.validate(draft)));say('이 브라우저에 초안을 저장했습니다.');return true;}catch(error){say(error.message);return false;}}
+  $('save').onclick=save;
+  $('restore').onclick=()=>{try{const raw=localStorage.getItem(map.storageKey);if(!raw)throw new Error('저장된 초안이 없습니다.');const clean=map.validate(JSON.parse(raw));change(()=>{draft=clean;selected.clear();});fit();say('초안을 불러왔습니다.');}catch(error){say(error.message);}};
+  $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(map.validate(draft),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fishing-aquarium-map.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  $('import').onclick=()=>$('file').click();
+  $('file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>2_000_000)throw new Error('2MB 이하 JSON을 선택하세요.');const clean=map.validate(JSON.parse(await file.text()));change(()=>{draft=clean;selected.clear();});fit();say('JSON을 불러왔습니다.');}catch(error){say('가져오기 실패 · '+error.message);}finally{e.target.value='';}};
+  $('play').onclick=()=>{if(save())window.open('../prototype/v3/index.html?map=draft&start='+scene,'_blank','noopener');};
+  $('undo').onclick=()=>history(undo,redo);$('redo').onclick=()=>history(redo,undo);
+  $('duplicate').onclick=()=>change(()=>{const copies=active().filter(o=>o.asset).map(o=>({...clone(o),...point({x:o.x+32,y:o.y+32}),id:freshId()}));copies.forEach(put);selected=new Set(copies.map(o=>o.id));});
+  $('delete').onclick=()=>change(()=>{for(const o of active())if(!critical(o.id))put({id:o.id,removed:true,asset:o.asset});selected.clear();});
+  $('scene').onchange=()=>{scene=$('scene').value;selected.clear();tool('select');refresh();fit();};
+  $('search').oninput=refresh;$('fit').onclick=fit;
+  $('showHit').onchange=draw;
+  $('showZones').onchange=draw;
+  for(const [id,key] of [['mapWidth','width'],['mapHeight','height']])$(id).onchange=()=>change(()=>{current()[key]=$(id).valueAsNumber;});
+  document.addEventListener('keydown',e=>{
+    if(!draft||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();(e.shiftKey?$('redo'):$('undo')).click();}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('redo').click();}
+    if(e.key==='Delete')$('delete').click();
+    if(e.key==='Escape'){tool('select');selected.clear();refresh();}
+  });
+  new ResizeObserver(draw).observe(canvas);
+  function init(){
+    if(baseline)return;
+    try{baseline=$('catalog').contentWindow.FishingAquariumMapCatalog;}catch(error){say(error.message);return;}
+    if(!baseline){say('기준 맵을 불러오지 못했습니다. 페이지를 새로 고쳐 주세요.');return;}
+    draft={version:1,scenes:Object.fromEntries(Object.entries(baseline.scenes).map(([id,s])=>[id,{width:s.width,height:s.height,objects:[]}]))};
+    const raw=localStorage.getItem(map.storageKey);
+    try{if(raw)draft=map.validate(JSON.parse(raw));say(raw?'저장한 초안을 열었습니다.':'4.5단계 기준 맵을 열었습니다.');}
+    catch(error){say('손상된 초안 대신 기준 맵을 열었습니다.');}
+    for(const id of map.assets){
+      if(frames[id]){const img=new Image();images.set(id,img);img.onload=draw;img.src='../prototype/v3/assets/pixel/'+id+'.png';}
+      $('palette').append(button(labels[id],()=>{tool('place');asset=id;say(labels[id]+' · 맵에서 설치할 위치를 클릭하세요.');}));
+    }
+    refresh();fit();
+  }
+  $('catalog').addEventListener('load',init);
+  if($('catalog').contentWindow?.FishingAquariumMapCatalog)init();
+})();

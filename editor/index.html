@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FishingAquarium 맵 에디터</title>
+<link rel="icon" href="../prototype/v3/assets/favicon.svg">
+<link rel="stylesheet" href="./editor.css">
+<header>
+  <strong>FishingAquarium <small>맵 에디터</small></strong>
+  <label>장면 <select id="scene"><option value="village">마을</option><option value="aquarium">아쿠아리움</option></select></label>
+  <button id="save">초안 저장</button><button id="restore">초안 불러오기</button>
+  <button id="import">JSON 가져오기</button><input id="file" type="file" accept=".json,application/json" hidden>
+  <button id="export">JSON 내보내기</button><button id="undo">실행 취소</button><button id="redo">다시 실행</button>
+  <button id="play" class="primary">▶ 플레이 테스트</button>
+</header>
+<main>
+  <aside>
+    <h2>그래픽 자산</h2>
+    <p>자산을 고르고 맵을 클릭해 설치하세요.</p>
+    <div id="palette"></div>
+    <h2>오브젝트</h2>
+    <input id="search" placeholder="이름 또는 ID 검색" aria-label="오브젝트 검색">
+    <div id="objects"></div>
+  </aside>
+  <section class="stage">
+    <nav>
+      <button id="select" class="primary">선택</button><button id="hit">충돌 편집</button><button id="path">NPC 경유점</button>
+      <label><input id="snap" type="checkbox" checked> 격자 맞춤</label>
+      <label><input id="showHit" type="checkbox" checked> 충돌 표시</label>
+      <label><input id="showZones" type="checkbox" checked> 상호작용 표시</label>
+      <button id="fit">화면 맞춤</button>
+    </nav>
+    <canvas id="canvas" tabindex="0" aria-label="맵 편집 화면"></canvas>
+    <footer><span id="status" role="status">4.5단계 기준 맵을 여는 중…</span><span id="zoom"></span></footer>
+  </section>
+  <aside>
+    <h2>맵 크기 <small>픽셀</small></h2>
+    <div class="fields"><label>너비<input id="mapWidth" type="number" min="256" max="8192"></label><label>높이<input id="mapHeight" type="number" min="256" max="8192"></label></div>
+    <h2>선택 속성</h2><div id="properties"></div>
+    <div class="row"><button id="duplicate">복제</button><button id="delete">삭제</button></div>
+    <h2>배치 검사</h2><ol id="warnings"></ol>
+    <p>Shift+클릭 다중 선택 · 중간 버튼 드래그 이동 · 휠 확대 · Ctrl+Z/Y · Delete</p>
+  </aside>
+</main>
+<iframe id="catalog" src="../prototype/v3/index.html?map=catalog" hidden title="기준 맵 데이터"></iframe>
+<script src="../prototype/v3/modules/map-layout.js"></script><script src="./editor.js"></script>
+</html>
