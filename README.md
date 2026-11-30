@@ -1,44 +1,72 @@
 # FishingAquarium
 
-2D 도트 낚시 + 아쿠아리움 경영 게임 프로젝트입니다.
+2D 도트 낚시와 아쿠아리움 경영을 결합한 브라우저 게임 프로토타입입니다.
 
-## 현재 프로토타입
+## 현재 기준판
 
-최신 통합 프로토타입은 `prototype/v2/index.html`이며, 루트 `index.html`도 최신 v2로 이동합니다.
+- 실행 버전: v3.1 계열 통합 프로토타입
+- 기준 커밋: `50d075e1015026f0a5e3d830bec5eced2905edcd`
+- 루트 진입점: `index.html`
+- 실제 게임 페이지: `prototype/v3/index.html`
+- 실제 게임 코드: `prototype/v3/game-v31-source.js`
 
-기존 프로토타입은 회귀 비교용으로 유지합니다.
-- `prototype/aquarium_fishing_prototype_reset_button.html`
-- 개편 직전 백업 브랜치: `backup/pre-refactor-20260915`
+루트 `index.html`은 `prototype/v3/`로 이동합니다. 기준판 파일과 체크섬은
+`docs/V3_1_BASELINE.md`에 기록합니다.
 
-v2에는 16:9 화면, WASD+좌클릭, Grid 월드/NPC 경로 탐색, 자유 이동 플레이어, 카메라 클램프, 실제 수심 3단계 물색, 왕복 캐스팅, 찌 착수 수심 판정, 연못 생물 14종, 360도 낚시 오버레이, 종별 스택 9칸 가방, 도감 크기 기록, 장비, 시간/날씨, 상점/판매, 수조 전시, 방문객/정산, 관리자실, 저장 기능이 통합되어 있습니다.
+## 실행
 
-비단잉어는 현재 일반 출현 목록에 포함하지 않았으며 이후 연못 지역 보스/스토리로 별도 구현합니다.
+Node.js 20 이상과 Chromium이 권장됩니다.
 
-## 즉시 테스트 배포
-
-`.github/workflows/pages.yml`에 GitHub Pages 자동 배포를 구성했습니다. 최초 Pages 사이트 생성은 GitHub Actions 토큰이 직접 활성화하지 못했으므로, 저장소 `Settings → Pages`에서 Build and deployment Source를 **GitHub Actions**로 한 번 지정해야 합니다. 이후에는 `main`의 v2가 갱신될 때 같은 Pages 주소로 자동 배포됩니다.
-
-자세한 구현/검증 상태는 `docs/V2_IMPLEMENTATION_STATUS.md`를 참고하세요.
-
-## 저장소 구조
-
-```text
-FishingAquarium/
-├─ index.html
-├─ prototype/
-│  ├─ v2/
-│  │  ├─ index.html
-│  │  ├─ styles.css
-│  │  └─ game-source.js
-│  └─ aquarium_fishing_prototype_reset_button.html
-├─ docs/
-└─ .github/workflows/
+```bash
+npm install
+npm run serve
 ```
+
+브라우저에서 `http://127.0.0.1:4173/`을 엽니다.
+
+## 테스트
+
+```bash
+npm test
+```
+
+테스트는 실제 Chromium에서 게임을 부팅하고 이동, NPC 대화, 주요 UI, 낚시 진입,
+인벤토리와 저장 동작을 확인합니다. 무작위 포획 성공은 결정론적 테스트 훅을 게임에
+추가하지 않은 현재 단계에서는 성공 조건으로 간주하지 않습니다.
+
+## 파일 구분
+
+### 현재 실행 파일
+
+| 경로 | 역할 |
+| --- | --- |
+| `index.html` | 루트 리다이렉트 |
+| `prototype/v3/index.html` | 현재 게임 문서 |
+| `prototype/v3/styles.css` | 현재 게임 UI 스타일 |
+| `prototype/v3/game-v31-source.js` | 현재 게임 런타임 |
+
+### 보존 파일 및 레거시
+
+| 경로 | 역할 |
+| --- | --- |
+| `prototype/v3/game.js` | 이전 v3 구현 보존본, 현재 미사용 |
+| `prototype/v3/game-v31-loader.js` | 압축 소스 로더 보존본, 현재 미사용 |
+| `prototype/v3/v31/` | v3.1 분할 페이로드 보존본 |
+| `prototype/v2/` | v2 회귀 비교용 보존본 |
+| `prototype/aquarium_fishing_prototype_reset_button.html` | 초기 단일 파일 프로토타입 |
+| `prototype/legacy-*` | 레거시 분석 및 비교 자료 |
+| `scripts/`, `tools/` | 과거 일회성 소스 패치 도구 |
+
+레거시 파일은 이번 안정화 단계에서 삭제하지 않습니다. 현재 런타임 변경은 위의
+"현재 실행 파일"만을 대상으로 하며, 활성 파일 전환은 별도 검토와 테스트가 필요합니다.
 
 ## 개발 원칙
 
-- 새 기능을 추가해도 이미 정상 작동하던 핵심 기능을 잃지 않습니다.
-- Catch Bar는 입력하지 않을 때 자동 반시계 방향, 좌클릭 홀드 시 관성을 거쳐 시계 방향으로 전환되는 1버튼 구조를 유지합니다.
-- 월드/배치/NPC는 Grid 기반, 플레이어는 자유 이동을 유지합니다.
-- 생물/아이템/시간/날씨/낚시 밸런스는 중앙 데이터로 관리합니다.
-- 최종 Unity/C# 및 ScriptableObject 계열 데이터 구조로 옮기기 쉽게 설계합니다.
+- `main`에 직접 커밋하거나 push하지 않습니다.
+- 기능, 그래픽, 조작감과 밸런스 변경은 별도 요구와 회귀 테스트 없이 수행하지 않습니다.
+- Catch Bar의 1버튼 관성 조작을 보존합니다.
+- 월드/NPC의 Grid 구조와 플레이어 자유 이동을 보존합니다.
+- 기존 파일은 삭제하지 않고 먼저 보존 목적을 문서화합니다.
+- 모든 변경은 개발 브랜치와 Pull Request를 통해 검토합니다.
+
+상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`를 참고하세요.

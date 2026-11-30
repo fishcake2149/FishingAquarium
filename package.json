@@ -1,0 +1,15 @@
+{
+  "name": "fishing-aquarium",
+  "version": "3.1.0",
+  "private": true,
+  "description": "FishingAquarium v3.1 baseline and browser regression tests",
+  "scripts": {
+    "serve": "python3 -m http.server 4173 --bind 127.0.0.1",
+    "test:syntax": "node --check prototype/v3/game-v31-source.js",
+    "test:browser": "playwright test",
+    "test": "npm run test:syntax && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0"
+  }
+}
