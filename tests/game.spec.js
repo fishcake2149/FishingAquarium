@@ -2,6 +2,28 @@ const { test, expect } = require('@playwright/test');
 
 const SAVE_KEY = 'fishingAquarium_v31';
 
+test('PC 테스트 페이지는 배포 저장과 분리되고 오래된 좌표를 복구한다', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('fishingAquarium_v31', '{"version":31,"money":999}');
+    localStorage.setItem('fishingAquarium_playtest_stage45', JSON.stringify({
+      version:31, money:51, scene:'aquarium', player:{x:1950,y:960,dir:'up'},
+      placed:[{uid:'old-tank',type:'smallTank',tx:58,ty:28,rot:0,fish:{crucian:1}}]
+    }));
+  });
+  await page.goto('/playtest/');
+  await expect(page).toHaveTitle(/PC 플레이 테스트/);
+  await expect(page.locator('#moneyText')).toHaveText('51G');
+  expect(await page.evaluate(() => window.FishingAquariumDebug.saveStatus().issues)).toContain('player: blocked position repaired');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fishingAquarium_playtest_stage45')).player.x), {timeout:8000}).toBe(192);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fishingAquarium_playtest_stage45')));
+  expect(saved.placed[0]).toMatchObject({uid:'old-tank', fish:{crucian:1}});
+  expect(saved.placed[0].tx).toBeLessThan(44);
+  expect((await readSave(page)).money).toBe(999);
+  expect(errors).toEqual([]);
+});
+
 test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장한다', async ({ page }, testInfo) => {
   await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
     version:31, absoluteMinutes:540, player:{x:736,y:550,dir:'up'},
@@ -20,17 +42,35 @@ test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장�
   await canvas.click({position:{x:640,y:300}});
   await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(2100);
+  await page.waitForTimeout(1200);
   await page.keyboard.up('KeyW');
   await page.keyboard.down('KeyD');
   await page.waitForTimeout(1400);
   await page.keyboard.up('KeyD');
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(360);
   await page.keyboard.up('KeyW');
   const path = testInfo.outputPath('aquarium.png');
   await page.screenshot({path});
   await testInfo.attach('aquarium', {path, contentType:'image/png'});
+  await canvas.click({position:{x:420,y:300}});
+  await expect(page.locator('#modalContent')).toContainText('메인 수조');
+});
+
+test('마을에서 상점에 들어가 계산대를 이용한다', async ({ page }) => {
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
+    version:31, absoluteMinutes:540, player:{x:1392,y:1285,dir:'up'}
+  })), SAVE_KEY);
+  await page.goto('/prototype/v3/');
+  await expect(page.locator('#interactionHint')).toContainText('상점');
+  await page.locator('#worldCanvas').click({position:{x:640,y:300}});
+  await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.viewport().scene)).toBe('shop');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1800);
+  await page.keyboard.up('KeyW');
+  await expect(page.locator('#interactionHint')).toContainText('계산대');
+  await page.locator('#worldCanvas').click({position:{x:544,y:256}});
+  await expect(page.locator('#modalContent')).toContainText('마르코의 연못 상점');
 });
 
 async function openFreshGame(page) {
