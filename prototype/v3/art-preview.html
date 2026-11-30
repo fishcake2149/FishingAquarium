@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>FishingAquarium 임시 그래픽</title>
+<style>
+body{background:#253632;color:#fff0ce;font:16px system-ui;margin:2rem}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem}
+figure{background:#374941;margin:0;padding:1rem;display:grid;place-items:center;gap:.5rem}
+img,canvas{image-rendering:pixelated;max-width:100%}a{color:#ffd790}
+</style>
+<h1>임시 그래픽 테스트</h1>
+<p><a href="./">게임으로 돌아가기</a></p>
+<main id="gallery"></main>
+<script src="./modules/scene-renderers.js"></script>
+<script src="./modules/pixel-art.js"></script>
+<script>
+const art = window.FishingAquariumArt;
+const gallery = document.querySelector('#gallery');
+for (const [id, url] of Object.entries(art.manifest)) {
+  const card = document.createElement('figure');
+  const img = new Image();
+  img.src = url;
+  img.alt = id;
+  const caption = document.createElement('figcaption');
+  caption.textContent = id;
+  card.append(img, caption);
+  gallery.append(card);
+}
+</script>
+</html>

@@ -2,6 +2,37 @@ const { test, expect } = require('@playwright/test');
 
 const SAVE_KEY = 'fishingAquarium_v31';
 
+test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장한다', async ({ page }, testInfo) => {
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
+    version:31, absoluteMinutes:540, player:{x:736,y:550,dir:'up'},
+    story:{stage:2,firstTankRepaired:true}, aquarium:{displayed:{crucian:2,shrimp:1}}
+  })), SAVE_KEY);
+  await page.goto('/prototype/v3/');
+  const missing = await page.evaluate(async () => {
+    const art = window.FishingAquariumArt;
+    await art.ready;
+    return Object.keys(art.manifest).filter(id => !art.loaded(id));
+  });
+  expect(missing).toEqual([]);
+  await expect(page.locator('#interactionHint')).toContainText('아쿠아리움');
+  await page.screenshot({path:testInfo.outputPath('village.png')});
+  const canvas = page.locator('#worldCanvas');
+  await canvas.click({position:{x:640,y:300}});
+  await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(2100);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(1400);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(750);
+  await page.keyboard.up('KeyW');
+  const path = testInfo.outputPath('aquarium.png');
+  await page.screenshot({path});
+  await testInfo.attach('aquarium', {path, contentType:'image/png'});
+});
+
 async function openFreshGame(page) {
   await page.goto('/');
   await expect(page).toHaveURL(/\/prototype\/v3\/$/);

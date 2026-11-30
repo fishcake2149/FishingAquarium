@@ -79,3 +79,5 @@ npm test
 
 상세 규칙은 `AGENTS.md`, 자동화 정책은 `docs/ACTIONS_SAFETY.md`, 개발 순서는
 `docs/DEVELOPMENT_ROADMAP.md`, 3단계 경계는 `docs/MODULARIZATION_STAGE3.md`를 참고하세요.
+
+4단계 임시 PNG의 적용 범위와 Aseprite 교체 규격은 [픽셀아트 문서](docs/STAGE4_PIXEL_ART.md)에 있습니다.
