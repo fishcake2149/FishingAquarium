@@ -5,6 +5,8 @@
   const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
   const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
   const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
+  const furnitureLabels=['침대','책상','책장','주방','카펫','낚싯대','벤치','화분','가로등','울타리','의자','식탁'];
+  for(const [i,id] of map.furnishings.entries()){labels[id]=furnitureLabels[i];frames[id]=[48,48];}
   for(const [i,id] of map.houses.entries()){
     labels[id]=['작은 주택','일반 주택','큰 주택','목조 주택'][i];
     frames[id]=[[96,96],[128,96],[160,128],[128,128]][i];
@@ -294,6 +296,11 @@
     $('scene').value='village';$('scene').onchange();
   };
   $('newMap').onclick=()=>resetVillage(true);$('preset').onclick=()=>resetVillage(false);
+  $('village6').onclick=()=>{
+    if(!draft||!confirm('6단계 마을 프리셋을 작업창에 열까요? 실행 취소로 돌아갈 수 있습니다.'))return;
+    change(()=>{draft=map.validate(map.villagePreset());houseId=null;selected.clear();});
+    $('scene').value='village';$('scene').onchange();say('6단계 마을 프리셋을 열었습니다.');
+  };
   $('pondToggle').onclick=()=>{if(scene==='village')change(()=>{current().hidePond=!current().hidePond;});};
   for(const [id,key] of [['cols','width'],['rows','height']])$(id).onchange=()=>change(()=>{current()[key]=Math.round($(id).valueAsNumber)*32;});
   $('scene').onchange=()=>{scene=$('scene').value;houseId=null;selected.clear();tool('select');refresh();fit();};
