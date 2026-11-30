@@ -84,6 +84,7 @@ function drawExhibitFish(id,x,y,color,direction){
   if(!drawn)drawTinyFish(x,y,color,direction);
 }
 const FISHING=window.FishingAquariumFishing;
+const fishingDebug=new URLSearchParams(location.search).get('debugFishing')==='1';
 
 const shell=document.getElementById('gameShell');
 const canvas=document.getElementById('worldCanvas');
@@ -91,7 +92,7 @@ const ctx=canvas.getContext('2d');
 const fishingCanvas=document.getElementById('fishingCanvas');
 const fctx=fishingCanvas.getContext('2d');
 ctx.imageSmoothingEnabled=false;fctx.imageSmoothingEnabled=false;
-const dom=Object.freeze({dateText:document.getElementById('dateText'),timeText:document.getElementById('timeText'),weatherText:document.getElementById('weatherText'),questTitle:document.getElementById('questTitle'),questText:document.getElementById('questText'),locationText:document.getElementById('locationText'),moneyText:document.getElementById('moneyText'),bagUsage:document.getElementById('bagUsage'),bagGrid:document.getElementById('bagGrid'),interactionHint:document.getElementById('interactionHint'),castGauge:document.getElementById('castGauge'),castFill:document.getElementById('castFill'),castMarker:document.getElementById('castMarker'),castDepthHint:document.getElementById('castDepthHint'),toast:document.getElementById('toast'),resetButton:document.getElementById('resetButton'),buildButton:document.getElementById('buildButton'),buildBar:document.getElementById('buildBar'),buildName:document.getElementById('buildName'),buildStatus:document.getElementById('buildStatus'),rotateBuild:document.getElementById('rotateBuild'),cancelBuild:document.getElementById('cancelBuild'),modalLayer:document.getElementById('modalLayer'),modalBackdrop:document.getElementById('modalBackdrop'),modalClose:document.getElementById('modalClose'),modalContent:document.getElementById('modalContent'),fishingOverlay:document.getElementById('fishingOverlay'),fishingSpecies:document.getElementById('fishingSpecies'),fishingDifficulty:document.getElementById('fishingDifficulty'),catchFill:document.getElementById('catchFill'),iceBombButton:document.getElementById('iceBombButton'),iceBombCount:document.getElementById('iceBombCount'),sceneFade:document.getElementById('sceneFade')});
+const dom=Object.freeze({dateText:document.getElementById('dateText'),timeText:document.getElementById('timeText'),weatherText:document.getElementById('weatherText'),questTitle:document.getElementById('questTitle'),questText:document.getElementById('questText'),locationText:document.getElementById('locationText'),moneyText:document.getElementById('moneyText'),bagUsage:document.getElementById('bagUsage'),bagGrid:document.getElementById('bagGrid'),interactionHint:document.getElementById('interactionHint'),castGauge:document.getElementById('castGauge'),castFill:document.getElementById('castFill'),castMarker:document.getElementById('castMarker'),castDepthHint:document.getElementById('castDepthHint'),toast:document.getElementById('toast'),resetButton:document.getElementById('resetButton'),buildButton:document.getElementById('buildButton'),buildBar:document.getElementById('buildBar'),buildName:document.getElementById('buildName'),buildStatus:document.getElementById('buildStatus'),rotateBuild:document.getElementById('rotateBuild'),cancelBuild:document.getElementById('cancelBuild'),modalLayer:document.getElementById('modalLayer'),modalBackdrop:document.getElementById('modalBackdrop'),modalClose:document.getElementById('modalClose'),modalContent:document.getElementById('modalContent'),fishingOverlay:document.getElementById('fishingOverlay'),fishingSpecies:document.getElementById('fishingSpecies'),fishingDifficulty:document.getElementById('fishingDifficulty'),catchFill:document.getElementById('catchFill'),catchTrend:document.getElementById('catchTrend'),iceBombButton:document.getElementById('iceBombButton'),iceBombCount:document.getElementById('iceBombCount'),sceneFade:document.getElementById('sceneFade')});
 const VIEW={w:1280,h:720},input={keys:new Set(),pointerDown:false,sx:0,sy:0,wx:0,wy:0},camera={x:0,y:0};
 const RENDERER=window.FishingAquariumRendering.createCanvasRenderer({ctx,camera});
 const w2s=RENDERER.worldToScreen,pixelText=RENDERER.pixelText,drawTinyFish=RENDERER.drawTinyFish;
@@ -335,7 +336,6 @@ function startFishing(s){
 function updateFishing(dt){
   if(!fishing)return;if(fishing.result){fishing.resultTimer-=dt;if(fishing.resultTimer<=0)finishFishing();return}
   const outcome=FISHING.updateSession(fishing,{dt,hold:input.pointerDown,barAcceleration:BAR_ACCEL,catchGaugeAfter:RULES.catchGaugeAfter});
-  dom.catchFill.style.width=`${fishing.gauge}%`;
   if(outcome==='success')resolveFishing(true);else if(outcome==='failure')resolveFishing(false)
 }
 function useIceBomb(){if(!fishing||fishing.ice>0||itemCount('iceBomb')<=0)return;removeItem('iceBomb',1);fishing.ice=3;dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;saveGame()}
@@ -534,7 +534,60 @@ function drawLighting(){const L=lighting();if(L.tint){ctx.fillStyle=L.tint;ctx.f
 const rain=Array.from({length:130},()=>({x:Math.random()*1600,y:Math.random()*900,s:300+Math.random()*260,l:6+Math.random()*9}));
 function updateRain(dt){if(state.weather!=='rain')return;for(const r of rain){r.y+=r.s*dt;r.x-=r.s*.22*dt;if(r.y>VIEW.h+20||r.x<-20){r.y=-20;r.x=Math.random()*VIEW.w+80}}}
 function drawWeather(){if(state.weather==='rain'){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}else if(state.weather==='cloudy'){ctx.fillStyle='rgba(210,218,206,.05)';ctx.fillRect(0,0,VIEW.w,VIEW.h)}}
-function drawFishingOverlay(){if(!fishing)return;const W=fishingCanvas.width,H=fishingCanvas.height,cx=W/2,cy=H/2,R=174;fctx.clearRect(0,0,W,H);fctx.fillStyle='#10282ee8';fctx.beginPath();fctx.arc(cx,cy,R+62,0,Math.PI*2);fctx.fill();fctx.strokeStyle='#d9bd73';fctx.lineWidth=5;fctx.stroke();fctx.strokeStyle='#365960';fctx.lineWidth=27;fctx.beginPath();fctx.arc(cx,cy,R,0,Math.PI*2);fctx.stroke();fctx.strokeStyle='#f0cf70';fctx.lineWidth=31;fctx.lineCap='round';fctx.beginPath();fctx.arc(cx,cy,R,fishing.barAngle-fishing.zone/2,fishing.barAngle+fishing.zone/2);fctx.stroke();const x=cx+Math.cos(fishing.fishAngle)*R,y=cy+Math.sin(fishing.fishAngle)*R;fctx.save();fctx.translate(x,y);fctx.rotate(fishing.fishAngle+Math.PI/2);fctx.fillStyle=fishing.species.rarity==='고급'?'#76ccd7':'#e5b75f';fctx.fillRect(-13,-7,26,14);fctx.beginPath();fctx.moveTo(-13,0);fctx.lineTo(-23,-11);fctx.lineTo(-23,11);fctx.closePath();fctx.fill();fctx.restore();fctx.fillStyle='#fff0c7';fctx.font='18px monospace';fctx.textAlign='center';fctx.fillText(fishing.result?(fishing.result.ok?'CATCH!':'MISS!'):'360° CATCH',cx,cy+6);fctx.font='11px monospace';fctx.fillStyle='#c3ddd7';fctx.fillText(`${DEPTH[cast.depth]?.label||''} · ${currentWeather().name} · ${isNight()?'밤':'낮'}`,cx,cy+31)}
+function drawFishingOverlay(){
+  if(!fishing)return;
+  const {width,height}=fishingCanvas,cx=width/2,cy=height/2;
+  const {radius,strokeWidth,start,end,fishAngle,inside}=fishing.geometry;
+  const x=cx+Math.cos(fishAngle)*radius,y=cy+Math.sin(fishAngle)*radius;
+  const active=!fishing.result;
+  const trend=!active?'result':fishing.scoreRate>0?'gain':fishing.scoreRate<0?'loss':'ready';
+  const trendText={gain:'▲ 포획 점수 상승',loss:'▼ 포획 점수 감소',ready:'포획 판정 시작',result:'포획 종료'}[trend];
+  dom.catchFill.style.width=`${fishing.gauge}%`;
+  if(dom.fishingOverlay.dataset.trend!==trend){
+    dom.fishingOverlay.dataset.trend=trend;
+    dom.catchTrend.textContent=trendText;
+  }
+  fctx.clearRect(0,0,width,height);
+  fctx.fillStyle='#10282ee8';
+  fctx.beginPath();fctx.arc(cx,cy,radius+62,0,Math.PI*2);fctx.fill();
+  fctx.strokeStyle='#d9bd73';fctx.lineWidth=5;fctx.stroke();
+  fctx.strokeStyle='#365960';fctx.lineWidth=27;
+  fctx.beginPath();fctx.arc(cx,cy,radius,0,Math.PI*2);fctx.stroke();
+  fctx.strokeStyle=inside&&active?'#abf2b4':'#f0cf70';
+  fctx.lineWidth=strokeWidth;fctx.lineCap='round';
+  fctx.beginPath();fctx.arc(cx,cy,radius,start,end);fctx.stroke();
+
+  fctx.save();fctx.translate(x,y);fctx.rotate(fishAngle+Math.PI/2);
+  fctx.fillStyle=fishing.species.rarity==='고급'?'#76ccd7':'#e5b75f';
+  fctx.fillRect(-13,-7,26,14);
+  fctx.beginPath();fctx.moveTo(-13,0);fctx.lineTo(-23,-11);fctx.lineTo(-23,11);fctx.closePath();fctx.fill();fctx.restore();
+  fctx.fillStyle='#fff0c7';fctx.font='18px monospace';fctx.textAlign='center';
+  fctx.fillText(fishing.result?(fishing.result.ok?'CATCH!':'MISS!'):'360° CATCH',cx,cy+6);
+  fctx.font='11px monospace';fctx.fillStyle='#c3ddd7';
+  fctx.fillText(`${DEPTH[cast.depth]?.label||''} · ${currentWeather().name} · ${isNight()?'밤':'낮'}`,cx,cy+31);
+  if(fishingDebug)drawFishingDebug(cx,cy,x,y);
+}
+function drawFishingDebug(cx,cy,x,y){
+  const {radius,hitStart,hitEnd,fishAngle,inside}=fishing.geometry;
+  const degrees=angle=>(FISHING.normalizeAngle(angle)*180/Math.PI).toFixed(1)+'°';
+  const rate=fishing.result?0:fishing.scoreRate;
+  fctx.save();
+  fctx.lineWidth=2;fctx.lineCap='butt';fctx.strokeStyle='#f6feff';fctx.setLineDash([4,4]);
+  fctx.beginPath();fctx.arc(cx,cy,radius,hitStart,hitEnd);fctx.stroke();
+  fctx.setLineDash([]);
+  for(const angle of [hitStart,hitEnd]){
+    fctx.beginPath();
+    fctx.moveTo(cx+Math.cos(angle)*(radius-8),cy+Math.sin(angle)*(radius-8));
+    fctx.lineTo(cx+Math.cos(angle)*(radius+8),cy+Math.sin(angle)*(radius+8));
+    fctx.stroke();
+  }
+  fctx.fillStyle='#142734';fctx.beginPath();fctx.arc(x,y,5,0,Math.PI*2);fctx.fill();fctx.stroke();
+  fctx.fillStyle='#e3f4ff';fctx.font='13px monospace';
+  fctx.fillText(`바 ${degrees(fishing.barAngle)} · 물고기 ${degrees(fishAngle)}`,cx,cy-69);
+  fctx.fillText(`판정 범위 ${degrees(hitStart)} → ${degrees(hitEnd)}`,cx,cy-47);
+  fctx.fillText(`${inside?'범위 안':'범위 밖'} · ${rate>=0?'+':''}${rate.toFixed(1)}점/초`,cx,cy-25);
+  fctx.restore();
+}
 const VILLAGE_RENDERER=window.FishingAquariumScenes.createVillageRenderer(drawVillage);
 const SHOP_RENDERER=window.FishingAquariumScenes.createShopRenderer(drawShop);
 const AQUARIUM_RENDERER=window.FishingAquariumScenes.createAquariumRenderer(drawAquarium);

@@ -12,6 +12,25 @@
     return Math.min(difference, Math.PI * 2 - difference);
   }
 
+  const catchBarStyle = Object.freeze({ radius: 174, strokeWidth: 31, edgeTolerancePx: 4 });
+
+  function catchBarGeometry(barAngle, zone, fishAngle) {
+    const {radius, strokeWidth, edgeTolerancePx} = catchBarStyle;
+    // The fish center and cap center lie on the same circle. Convert their
+    // maximum straight-line separation into an angular distance.
+    const capAngle = pixels => 2 * Math.asin(pixels / (2 * radius));
+    const half = zone / 2;
+    const visualHalf = half + capAngle(strokeWidth / 2);
+    const hitHalf = half + capAngle(strokeWidth / 2 + edgeTolerancePx);
+    return Object.freeze({
+      radius, strokeWidth, fishAngle,
+      start: barAngle - half, end: barAngle + half,
+      visualStart: barAngle - visualHalf, visualEnd: barAngle + visualHalf,
+      hitStart: barAngle - hitHalf, hitEnd: barAngle + hitHalf,
+      inside: angleDiff(barAngle, fishAngle) <= hitHalf + 1e-12
+    });
+  }
+
   function movementPattern(species) {
     const base = { speed: .58 + species.difficulty * .1, turn: 1.1 + species.difficulty * .18, burst: 0, rest: 0 };
     const patterns = {
@@ -31,11 +50,13 @@
     const speed = movementPattern(species).speed;
     const fishAngle = random() * Math.PI * 2;
     const fishVelocity = (random() < .5 ? -1 : 1) * speed;
+    const zone = clamp(legacyZone * rodMultiplier * baitMultiplier, .42, 1.20);
+    const geometry = catchBarGeometry(0, zone, fishAngle);
     return {
       species, barAngle: 0, barSpeed: -barAcceleration.releaseStartSpeed,
       fishAngle, fishVel: fishVelocity, fishTarget: fishVelocity,
-      gauge: 50, zone: clamp(legacyZone * rodMultiplier * baitMultiplier, .42, 1.20),
-      ice: 0, result: null, resultTimer: 0, inside: false
+      gauge: 50, zone, geometry, scoreRate: 0,
+      ice: 0, result: null, resultTimer: 0
     };
   }
 
@@ -65,15 +86,19 @@
     const slow = session.ice > 0 ? .32 : 1;
     if (session.ice > 0) session.ice = Math.max(0, session.ice - dt);
     session.fishAngle = normalizeAngle(session.fishAngle + session.fishVel * slow * dt);
-    session.inside = angleDiff(session.barAngle + session.zone / 2, session.fishAngle) < session.zone / 2;
-    session.gauge = catchGaugeAfter(session.gauge, session.inside, dt);
+    session.geometry = catchBarGeometry(session.barAngle, session.zone, session.fishAngle);
+    const previousGauge = session.gauge;
+    session.gauge = catchGaugeAfter(previousGauge, session.geometry.inside, dt);
+    session.scoreRate = dt > 0 ? (session.gauge - previousGauge) / dt : 0;
     return session.gauge >= 100 ? 'success' : session.gauge <= 0 ? 'failure' : null;
   }
 
   function snapshot(session) {
     if (!session) return null;
-    return Object.freeze({ barAngle: session.barAngle, fishAngle: session.fishAngle, zone: session.zone, gauge: session.gauge, inside: session.inside });
+    return Object.freeze({ barAngle: session.barAngle, fishAngle: session.geometry.fishAngle, zone: session.zone,
+      gauge: session.gauge, inside: session.geometry.inside, geometry: session.geometry,
+      scoreRate: session.result ? 0 : session.scoreRate });
   }
 
-  return Object.freeze({ movementPattern, createSession, updateSession, snapshot, normalizeAngle, angleDiff });
+  return Object.freeze({ movementPattern, createSession, updateSession, snapshot, normalizeAngle, angleDiff, catchBarStyle, catchBarGeometry });
 });
