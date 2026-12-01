@@ -1272,6 +1272,10 @@ test('7.4.5 게임 HUD 100·125·150%와 저장 복원 및 겹침 방지',async(
   });
   for(const viewport of [{width:1440,height:900},{width:1024,height:600},{width:700,height:480}]){
     await page.setViewportSize(viewport);
+    // Chromium dispatches resize asynchronously. Snapshot the new game
+    // viewport before comparing whether HUD scale changes its dimensions.
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().width))
+      .toBe(Math.round(720*viewport.width/viewport.height));
     await control.selectOption('1');
     const original=await snapshot();
     for(const scale of [1,1.25,1.5]){
