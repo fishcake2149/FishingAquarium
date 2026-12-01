@@ -30,15 +30,32 @@
     return true;
   }
 
+  const characterScale = .84;
+  const groundOffset = 24;
+
+  function characterShadow(ctx,x,y){
+    ctx.fillStyle='rgba(26,31,26,.30)';
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x),Math.round(y)+groundOffset,12,4,0,0,Math.PI*2);
+    ctx.fill();
+  }
+
   function character(ctx, x, y, direction, moving, now, id='player') {
     const sheet=characters.get(id);
     if (!sheet) return false;
     const row = {down:0,left:1,right:2,up:3}[direction] ?? 0;
     const frame = moving ? scenes.animationFrame({elapsed:now / 1000, fps:8, frames:[1,2,3,0]}) : 0;
-    if (id==='player') sheet.draw(ctx, row * 4 + frame, x - 31, y - 49, 62, 74);
-    else sheet.draw(ctx, row * 4 + frame, Math.round(x)-24, Math.round(y)-41, 48, 66);
+    const player=id==='player';
+    const width=Math.round((player?62:48)*characterScale);
+    const height=Math.round((player?74:66)*characterScale);
+    // Foot rows in the source sheets. Keep them at the same ground contact
+    // even in the side-facing player poses and the raised-foot NPC frame.
+    const footRatio=player?((row===1||row===2)?35:36)/37:(frame===2?43:44)/44;
+    characterShadow(ctx,x,y);
+    sheet.draw(ctx,row*4+frame,Math.round(x-width/2),
+      Math.round(y)+groundOffset-Math.round(height*footRatio),width,height);
     return true;
   }
 
-  window.FishingAquariumArt = Object.freeze({manifest:Object.freeze(manifest), ready, draw, character, loaded:id=>images.has(id)});
+  window.FishingAquariumArt = Object.freeze({manifest:Object.freeze(manifest), ready, draw, character, characterShadow, characterScale, groundOffset, loaded:id=>images.has(id)});
 })();

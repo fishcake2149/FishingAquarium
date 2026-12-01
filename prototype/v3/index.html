@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#132425" />
   <title>낚시 아쿠아리움 · 연못 마을</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=stage71" />
+  <link rel="stylesheet" href="./styles.css?v=stage745" />
 </head>
 <body>
   <main id="app">
@@ -15,23 +15,40 @@
 
       <div id="hud" class="hud-layer">
         <div class="hud-left">
-          <div class="glass-panel time-card">
-            <div id="dateText" class="date-text">1일</div>
-            <div id="timeText" class="time-text">08:00</div>
-            <div id="weatherText" class="weather-text">☀ 맑음</div>
-          </div>
           <div id="questCard" class="glass-panel quest-card">
             <span class="quest-kicker">현재 목표</span>
             <strong id="questTitle">다시 물이 흐르도록</strong>
             <span id="questText">브루노에게 말을 걸어 첫 수조를 확인하세요.</span>
           </div>
+          <div id="buildBar" class="build-bar glass-panel hidden">
+            <strong id="buildName">배치 중</strong>
+            <span id="buildStatus">좌클릭으로 설치</span>
+            <button id="rotateBuild">↻ 회전</button>
+            <button id="cancelBuild">취소</button>
+          </div>
+
+          <div id="toast" class="toast hidden"></div>
         </div>
 
         <div class="hud-right">
-          <div class="glass-panel location-card">
-            <span id="locationText">연못 마을</span>
-            <span id="moneyText" class="money">0G</span>
-          </div>
+          <section class="status-board" aria-label="게임 상태">
+            <div class="status-heading">
+              <span id="locationText">연못 마을</span>
+              <label class="hud-scale">HUD 배율
+                <select id="hudScale" aria-label="HUD 배율">
+                  <option value="1">100%</option>
+                  <option value="1.25">125%</option>
+                  <option value="1.5">150%</option>
+                </select>
+              </label>
+            </div>
+            <dl class="status-values">
+              <div><dt>날짜</dt><dd id="dateText">1일</dd></div>
+              <div><dt>시간</dt><dd id="timeText">08:00</dd></div>
+              <div><dt>날씨</dt><dd id="weatherText">☀ 맑음</dd></div>
+              <div><dt>보유 골드</dt><dd id="moneyText" class="money">0G</dd></div>
+            </dl>
+          </section>
           <div class="hud-buttons glass-panel">
             <button data-panel="inventory">🎒<span>가방</span></button>
             <button data-panel="codex">📖<span>도감</span></button>
@@ -54,14 +71,6 @@
           <div class="cast-labels"><span>가까이</span><span>중간</span><span>멀리</span></div>
         </div>
 
-        <div id="buildBar" class="build-bar glass-panel hidden">
-          <strong id="buildName">배치 중</strong>
-          <span id="buildStatus">좌클릭으로 설치</span>
-          <button id="rotateBuild">↻ 회전</button>
-          <button id="cancelBuild">취소</button>
-        </div>
-
-        <div id="toast" class="toast hidden"></div>
         <button id="resetButton" class="reset-button" title="저장 데이터 초기화">↻</button>
       </div>
 
@@ -94,11 +103,11 @@
   <script src="./modules/save-system.js?v=20261130-02"></script>
   <script src="./modules/fishing-session.js?v=stage71"></script>
   <script src="./modules/scene-renderers.js?v=20261130-02"></script>
-  <script src="./modules/pixel-art.js"></script>
+  <script src="./modules/pixel-art.js?v=stage745"></script>
   <script src="./modules/water-renderer.js?v=stage72"></script>
   <script src="./modules/terrain-traversal.js?v=stage74"></script>
   <script src="./modules/terrain-art.js?v=stage74"></script>
   <script src="./modules/map-layout.js?v=stage74"></script>
-  <script src="./game-v31-source.js?v=stage74"></script>
+  <script src="./game-v31-source.js?v=stage745"></script>
 </body>
 </html>
