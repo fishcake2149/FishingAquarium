@@ -91,6 +91,20 @@
       }
       sync(state);return true;
     }
+    function roomAt(state,index,kind,id,q=1){
+      const slots=state.inventory.slots;
+      if(!Number.isInteger(index)||index<0||index>=slots.length)return false;
+      const entry=slots[index];
+      return (!entry||matches(entry,kind,id)&&!entry.locked)&&
+        (entry?.q||0)+q<=limit(kind,id)&&room(state,kind,id,q);
+    }
+    function addAt(state,index,kind,id,q=1){
+      if(!roomAt(state,index,kind,id,q))return false;
+      const slots=state.inventory.slots;
+      if(slots[index])slots[index].q+=q;
+      else slots[index]=stack(kind,id,q);
+      sync(state);return true;
+    }
     function remove(state,kind,id,q=1){
       if(count(state,kind,id,true)<q)return false;
       const slots=state.inventory.slots;
@@ -146,7 +160,7 @@
       state.inventory.slots=ordered.concat(Array(slots.length-ordered.length).fill(null));
       sync(state);
     }
-    return {normalize,sync,count,room,add,remove,move,split,equip,unequip,discard,sort};
+    return {normalize,sync,count,room,roomAt,add,addAt,remove,move,split,equip,unequip,discard,sort};
   }
   return {createInventory};
 });
