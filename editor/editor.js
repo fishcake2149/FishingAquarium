@@ -2,6 +2,7 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const map=window.FishingAquariumMap;
+  const footprints=window.FishingAquariumCollision;
   const water=window.FishingAquariumWater;
   const traversal=window.FishingAquariumTraversal;
   const terrainArt=window.FishingAquariumTerrainArt;
@@ -135,7 +136,7 @@
       }else{
         const enable=document.createElement('label'), check=document.createElement('input');
         check.type='checkbox';check.checked=!!o.collision;
-        check.onchange=()=>change(()=>put({...o,collision:check.checked?{x:0,y:0,w:o.w,h:o.h}:null}));
+        check.onchange=()=>change(()=>put({...o,collision:check.checked?footprints.footprint(o.asset,o.w,o.h,o.rotation)||{x:0,y:0,w:o.w,h:o.h}:null}));
         enable.append(check,' 충돌 사용');panel.append(enable);
         if(o.collision){
           const modeLabel=document.createElement('label'), sync=document.createElement('select');
@@ -149,6 +150,7 @@
           fields.append(field(label,o.collision[key],value=>change(()=>put({...o,collisionMode:'manual',collision:{...o.collision,[key]:value}})),key==='w'||key==='h'?1:undefined));
         }
       }
+      if(o.asset==='fence')panel.append(button('울타리 방향 전환',()=>change(()=>put(footprints.rotateFence(o)))));
       if(o.id.startsWith('npc:')){
         panel.append(button('마지막 경유점 삭제',()=>change(()=>put({...o,path:o.path.slice(0,-1)}))));
         for(const [index,p] of o.path.entries()){
@@ -265,6 +267,7 @@
       if(img?.complete&&img.naturalWidth){
         const sprite=o.id.startsWith('npc:')||o.id==='spawn:player';
         if(sprite)ctx.drawImage(img,0,0,img.naturalWidth/4,img.naturalHeight/4,o.x,o.y,o.w,o.h);
+        else if(o.asset==='fence'&&o.rotation===90){ctx.save();ctx.translate(o.x+o.w,o.y);ctx.rotate(Math.PI/2);ctx.drawImage(img,0,0,o.h,o.w);ctx.restore();}
         else ctx.drawImage(img,o.x,o.y,o.w,o.h);
       }
       else if(o.id!=='fixture:pond'&&!traversal.passage(o.asset)){ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
@@ -338,9 +341,8 @@
         tool('select');renderPalette();return;
       }
       const id=freshId(),[w,h]=(frames[asset]||[32,32]).map(value=>$('snap').checked?Math.max(32,snap(value)):value);
-      const solid=map.houses.includes(asset)||['wall','bed','desk','chair','table','shelf','kitchen','cabinet','tank','small-tank'].includes(asset);
-      const collision=solid?{x:0,y:0,w,h}:asset==='bus'||asset==='bus-stop'?{x:4,y:h*.5,w:w-8,h:h*.45}:null;
-      change(()=>put({id,asset,...start,w,h,depth:0,collision,path:[],...(map.houses.includes(asset)?{collisionMode:'auto',room:{width:384,height:320,objects:[]}}:{})}));
+      const collision=footprints.footprint(asset,w,h);
+      change(()=>put({id,asset,...start,w,h,depth:0,collision,path:[],...(collision?{collisionMode:'auto'}:{}),...(map.houses.includes(asset)?{room:{width:384,height:320,objects:[]}}:{})}));
       choose(id,false);tool('select');renderPalette();return;
     }
     if(mode==='path'&&o?.id.startsWith('npc:')){change(()=>put({...o,path:[...o.path,start]}));return;}

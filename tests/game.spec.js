@@ -1190,13 +1190,10 @@ test('7.4단계 다리 위에서 물을 향해 낚시하고 아쿠아리움 출�
   await trackFishingState(page);
   await expect(page.locator('#fishingOverlay')).toBeHidden({timeout:12000});
   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).stats.caught,RIVER_SAVE)).toBe(1);
-  await page.evaluate(key=>{
-    const save=JSON.parse(localStorage.getItem(key));
-    save.player={x:1366,y:600,dir:'up'};
-    localStorage.setItem(key,JSON.stringify(save));
-  },RIVER_SAVE);
-  // A fresh tab loads the saved position without the first tab's unload save.
+  const next=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RIVER_SAVE);
+  next.player={x:1366,y:600,dir:'up'};
   const reopened=await page.context().newPage();
+  await reopened.addInitScript(({key,next})=>localStorage.setItem(key,JSON.stringify(next)),{key:RIVER_SAVE,next});
   await reopened.goto(RIVER);
   await reopened.waitForFunction(()=>window.FishingAquariumDebug?.camera().x>690);
   await clickWorld(reopened,1366,540);
@@ -1881,4 +1878,91 @@ test('512개 확장 방에서도 가시 방만 그리며 음수 위치는 저장
   const plan=await openRoomPlan(page);
   await expect(plan).toContainText('보유 512개');
   await expect(plan.locator('.room-cell')).toHaveCount(25);
+});
+
+test('8.0.1 굽이물 마을에는 줄기·벤치·울타리 충돌이 있고 나뭇잎 아래를 걸을 수 있다',async({page},testInfo)=>{
+  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({
+    version:31,scene:'village',player:{x:478,y:570,dir:'down'}
+  })),RIVER_SAVE);
+  await page.goto('/prototype/v3/?map=river&collisionDebug=1');
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  const points=await page.evaluate(()=>{
+    const {canStand}=window.FishingAquariumDebug;
+    return [canStand(142,284),canStand(142,227),canStand(478,600),canStand(185,371)];
+  });
+  expect(points).toEqual([false,true,false,false]);
+  await page.keyboard.down('KeyS');
+  await page.waitForTimeout(350);
+  await page.keyboard.up('KeyS');
+  const {y}=await page.evaluate(()=>window.FishingAquariumDebug.player());
+  expect(y).toBeGreaterThan(570);
+  expect(y).toBeLessThan(587);
+  await page.evaluate(()=>window.FishingAquariumArt.ready);
+  await page.screenshot({path:testInfo.outputPath('collision-debug.png')});
+});
+
+test('8.0.1 에디터 울타리 회전 및 삭제가 충돌 표시와 저장에 반영된다',async({page},testInfo)=>{
+  await page.addInitScript(()=>{
+    if(localStorage.getItem('fishingAquarium_mapEditor_v1'))return;
+    const village={width:960,height:640,blank:true,objects:[{id:'custom:fence',asset:'fence',x:384,y:288,w:96,h:32}]};
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{village,aquarium:{width:1024,height:640,objects:[]}}}));
+  });
+  await page.goto('/editor/');
+  const select=page.locator('[data-object="custom:fence"]');
+  await select.click();
+  await page.getByRole('button',{name:'울타리 방향 전환'}).click();
+  await page.locator('#showHit').check();
+  await page.locator('#fit').click();
+  await page.screenshot({path:testInfo.outputPath('collision-editor.png')});
+  await page.locator('#save').click();
+  await page.reload();
+  await select.click();
+  const object=await page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village.objects[0]);
+  expect(object.rotation).toBe(90);
+  expect(object.collision.h).toBeGreaterThan(object.collision.w);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.keyboard.press('Delete');
+  await expect(select).toHaveCount(0);
+});
+
+test('8.0.1 32×20 아쿠아리움에서 외벽, 수조와 가구 충돌을 사용한다',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{
+      village:{width:2048,height:1344,objects:[]},
+      aquarium:{width:1024,height:640,objects:[
+        {id:'spawn:player',x:670,y:520,w:24,h:32},
+        {id:'custom:compact-tank',asset:'small-tank',x:620,y:360,w:95,h:58},
+        {id:'custom:compact-desk',asset:'desk',x:730,y:475,w:68,h:50}
+      ]}
+    }}));
+  });
+  await page.goto('/prototype/v3/?map=draft&start=aquarium');
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug?.viewport().scene)).toBe('aquarium');
+  expect(await page.evaluate(()=>[
+    window.FishingAquariumDebug.canStand(970,520),
+    window.FishingAquariumDebug.canStand(670,401),
+    window.FishingAquariumDebug.canStand(750,498),
+    window.FishingAquariumDebug.canStand(670,520)
+  ])).toEqual([false,false,false,true]);
+});
+
+test('8.0.1 주민이 좁은 울타리를 피한 뒤 목적지로 계속 이동한다',async({page})=>{
+  await page.addInitScript(()=>{
+    const village={blank:true,width:960,height:640,objects:[
+      {id:'spawn:player',x:128,y:480,w:24,h:32},
+      {id:'npc:rohan',x:208,y:336,w:26,h:36,path:[{x:528,y:336},{x:208,y:336}]},
+      {id:'custom:fence-vertical',asset:'fence',x:312,y:270,w:32,h:140,rotation:90,collision:{x:11,y:12,w:5,h:116}}
+    ]};
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{village,aquarium:{width:1024,height:640,objects:[]}}}));
+  });
+  await page.goto('/prototype/v3/?map=draft');
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.npcPosition('rohan'));
+  const positions=[];
+  await expect.poll(async()=>{
+    const point=await page.evaluate(()=>window.FishingAquariumDebug.npcPosition('rohan'));
+    positions.push(point);
+    return point.x;
+  },{timeout:12000,intervals:[100]}).toBeGreaterThan(480);
+  expect(positions.some(p=>p.y<=276||p.y>=404)).toBe(true);
+  expect(positions.some(p=>p.x>317&&p.x<334&&p.y>=276&&p.y<=404)).toBe(false);
 });

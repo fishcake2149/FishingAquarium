@@ -17,7 +17,7 @@
 
   function createGeometry(cols,rows,tile=32){
     const w=cols*tile,h=rows*tile,wall=tile*2;
-    const verticalCenter=28*tile,horizontalCenter=17*tile,half=tile;
+    const verticalCenter=Math.min(28,cols-3)*tile,horizontalCenter=Math.min(17,rows-3)*tile,half=tile;
     const origin=[ORIGIN];
     const cache=new WeakMap();
     const locate=(x,y)=>({x:Math.floor(x/w),y:Math.floor(y/h)});
