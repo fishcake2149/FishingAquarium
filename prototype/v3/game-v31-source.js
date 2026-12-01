@@ -105,6 +105,19 @@ const ctx=canvas.getContext('2d');
 const fishingCanvas=document.getElementById('fishingCanvas');
 const fctx=fishingCanvas.getContext('2d');
 ctx.imageSmoothingEnabled=false;fctx.imageSmoothingEnabled=false;
+const hud=document.getElementById('hud');
+const hudScaleControl=document.getElementById('hudScale');
+const HUD_SCALE_KEY='fishingAquarium_hudScale';
+function applyHudScale(value){
+  const scale=['1','1.25','1.5'].includes(value)?value:'1';
+  hudScaleControl.value=scale;
+  hud.style.setProperty('--hud-scale',scale);
+}
+try{applyHudScale(localStorage.getItem(HUD_SCALE_KEY));}catch{applyHudScale('1');}
+hudScaleControl.addEventListener('change',()=>{
+  applyHudScale(hudScaleControl.value);
+  try{localStorage.setItem(HUD_SCALE_KEY,hudScaleControl.value);}catch{/* The current scale remains active. */}
+});
 const dom=Object.freeze({dateText:document.getElementById('dateText'),timeText:document.getElementById('timeText'),weatherText:document.getElementById('weatherText'),questTitle:document.getElementById('questTitle'),questText:document.getElementById('questText'),locationText:document.getElementById('locationText'),moneyText:document.getElementById('moneyText'),bagUsage:document.getElementById('bagUsage'),bagGrid:document.getElementById('bagGrid'),interactionHint:document.getElementById('interactionHint'),castGauge:document.getElementById('castGauge'),castFill:document.getElementById('castFill'),castMarker:document.getElementById('castMarker'),castDepthHint:document.getElementById('castDepthHint'),toast:document.getElementById('toast'),resetButton:document.getElementById('resetButton'),buildButton:document.getElementById('buildButton'),buildBar:document.getElementById('buildBar'),buildName:document.getElementById('buildName'),buildStatus:document.getElementById('buildStatus'),rotateBuild:document.getElementById('rotateBuild'),cancelBuild:document.getElementById('cancelBuild'),modalLayer:document.getElementById('modalLayer'),modalBackdrop:document.getElementById('modalBackdrop'),modalClose:document.getElementById('modalClose'),modalContent:document.getElementById('modalContent'),fishingOverlay:document.getElementById('fishingOverlay'),fishingSpecies:document.getElementById('fishingSpecies'),fishingDifficulty:document.getElementById('fishingDifficulty'),catchFill:document.getElementById('catchFill'),catchTrend:document.getElementById('catchTrend'),iceBombButton:document.getElementById('iceBombButton'),iceBombCount:document.getElementById('iceBombCount'),sceneFade:document.getElementById('sceneFade')});
 const VIEW={w:1280,h:720},input={keys:new Set(),pointerDown:false,sx:0,sy:0,wx:0,wy:0},camera={x:0,y:0};
 const RENDERER=window.FishingAquariumRendering.createCanvasRenderer({ctx,camera});
@@ -535,18 +548,22 @@ function drawPerson(x,y,style,dir,moving,name,isPlayer=false,npcId=null){
   const s=w2s(x,y);if(s.x<-55||s.y<-75||s.x>VIEW.w+55||s.y>VIEW.h+75)return;
   if(isPlayer&&ART.character(ctx,s.x,s.y,dir,moving,performance.now()))return;
   if(npcId&&ART.character(ctx,s.x,s.y,dir,moving,performance.now(),'npc-'+npcId)){
-    if(name)pixelText(name,s.x,s.y-45,9,'#fff0bd','center');
+    if(name)pixelText(name,s.x,s.y-36,9,'#fff0bd','center');
     return;
   }
   const frame=moving?Math.floor(performance.now()/140)%2:0,bob=moving?(frame?1:-1):0,step=moving?(frame?3:-3):0,skin=style.skin||'#e2b18c',hair=style.hair||'#49352f',body=style.body||'#416a91',accent=style.accent||'#fff';
-  ctx.save();ctx.translate(Math.round(s.x),Math.round(s.y+bob));ctx.fillStyle='rgba(26,31,26,.34)';ctx.beginPath();ctx.ellipse(0,20,15,6,0,0,Math.PI*2);ctx.fill();
+  ART.characterShadow(ctx,s.x,s.y);
+  ctx.save();
+  ctx.translate(Math.round(s.x),Math.round(s.y)+ART.groundOffset);
+  ctx.scale(ART.characterScale,ART.characterScale);
+  ctx.translate(0,-29+bob);
   if(isPlayer){ctx.fillStyle='#4c3729';if(dir==='up')ctx.fillRect(-11,-7,22,20);else if(dir==='left')ctx.fillRect(7,-6,8,18);else if(dir==='right')ctx.fillRect(-15,-6,8,18);else{ctx.fillRect(-12,-3,5,14);ctx.fillRect(7,-3,5,14)}}
   ctx.fillStyle='#342820';ctx.fillRect(-10,-24,20,21);ctx.fillStyle=skin;ctx.fillRect(-8,-21,16,15);ctx.fillStyle=hair;ctx.fillRect(-10,-26,20,8);ctx.fillRect(-10,-21,4,9);ctx.fillRect(6,-21,4,9);ctx.fillRect(-6,-28,12,3);
   ctx.fillStyle='#33271f';ctx.fillRect(-11,-5,22,23);ctx.fillStyle=body;ctx.fillRect(-9,-3,18,19);
   if(isPlayer){ctx.fillStyle='#f1ead4';ctx.fillRect(-9,-3,18,7);ctx.fillRect(-12,0,4,11);ctx.fillRect(8,0,4,11);ctx.fillStyle='#416a91';ctx.fillRect(-6,3,12,14);ctx.fillRect(-8,1,3,15);ctx.fillRect(5,1,3,15);ctx.fillStyle='#d8c06d';ctx.fillRect(-5,5,2,2);ctx.fillRect(3,5,2,2);ctx.fillStyle='#315678';ctx.fillRect(-5,9,10,2)}else{ctx.fillStyle=accent;ctx.fillRect(-8,0,16,5);ctx.fillStyle=skin;ctx.fillRect(-12,1,3,10);ctx.fillRect(9,1,3,10)}
   ctx.fillStyle='#3a2b23';ctx.fillRect(-8+step,16,6,10);ctx.fillRect(2-step,16,6,10);ctx.fillStyle=isPlayer?'#5d3f2a':'#4a3528';ctx.fillRect(-9+step,24,7,5);ctx.fillRect(2-step,24,7,5);
   if(dir!=='up'){const eyeShift=dir==='left'?-2:dir==='right'?2:0;ctx.fillStyle='#f7f1df';if(isPlayer){ctx.fillRect(-5+eyeShift,-16,4,3);ctx.fillRect(2+eyeShift,-16,4,3)}ctx.fillStyle='#26231f';ctx.fillRect(-4+eyeShift,-15,2,2);ctx.fillRect(3+eyeShift,-15,2,2);ctx.fillStyle='#b86f61';ctx.fillRect(-1+eyeShift,-10,3,1)}
-  ctx.restore();if(name)pixelText(name,s.x,s.y-35,9,'#fff0bd','center')
+  ctx.restore();if(name)pixelText(name,s.x,s.y-31,9,'#fff0bd','center')
 }
 function drawEntities(){const list=[];if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else{for(const o of customObjects.aquarium)if(!terrainColors[o.asset])list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);for(const e of list)e.fn()}
 function drawCastStuff(){if(state.scene!=='village')return;if(cast.mode==='charging'&&cast.landing){const a=w2s(state.player.x,state.player.y),b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.setLineDash([7,7]);ctx.strokeStyle='#fff0a8d9';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y-10);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=cast.depth?DEPTH[cast.depth].color:'#cf6b64';ctx.beginPath();ctx.arc(b.x,b.y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff5cf';ctx.stroke();ctx.restore()}if(['waiting','bite'].includes(cast.mode)&&cast.landing){const b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.translate(b.x,b.y+Math.sin(cast.pulse)*2);ctx.fillStyle='#f6f0de';ctx.fillRect(-3,-8,6,8);ctx.fillStyle='#d95b4e';ctx.fillRect(-3,-12,6,5);ctx.fillStyle='#283d47';ctx.fillRect(-1,-17,2,5);ctx.restore()}}

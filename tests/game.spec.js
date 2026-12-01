@@ -1203,3 +1203,63 @@ test('7.4단계 별도 JSON을 에디터에서 편집하고 내보낸다',async(
   expect(saved.scenes.village.objects.some(o=>o.asset==='bridge-stone'&&!o.removed&&o.h===96)).toBe(true);
   expect(saved.scenes.village.tiles['34,21']).toBe('mid');
 });
+
+test('7.4.5 캐릭터 모든 방향과 프레임이 축소되고 발과 그림자가 맞는다',async({page})=>{
+  await page.goto(RIVER);
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  const sizes=await page.evaluate(async()=>{
+    const art=window.FishingAquariumArt;
+    await art.ready;
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.imageSmoothingEnabled=false;
+    let sprite,shadow;
+    ctx.drawImage=(image,sx,sy,sw,sh,x,y,w,h)=>{sprite={sw,sh,x,y,w,h,smoothing:ctx.imageSmoothingEnabled};};
+    ctx.ellipse=(x,y)=>{shadow={x,y};};
+    const valid=[];
+    for(const id of ['player','npc-bruno','npc-rohan','npc-yotri','npc-luka']){
+      for(const [row,direction] of ['down','left','right','up'].entries())for(const [index,now] of [0,125,250,375].entries()){
+        const didDraw=art.character(ctx,100,100,direction,true,now,id);
+        const [w,h,foot]=id==='player'?[52,62,row===1||row===2?35:36]:[40,55,index===1?43:44];
+        valid.push(didDraw&&sprite.w===w&&sprite.h===h&&!sprite.smoothing&&shadow.x===100&&
+          sprite.y+Math.round(h*foot/sprite.sh)===shadow.y);
+      }
+    }
+    return {total:valid.length,valid:valid.filter(Boolean).length};
+  });
+  expect(sizes).toEqual({total:80,valid:80});
+});
+
+test('7.4.5 게임 HUD 100·125·150%와 저장 복원 및 겹침 방지',async({page})=>{
+  await page.goto(RIVER);
+  const control=page.getByLabel('HUD 배율');
+  await expect(control).toHaveValue('1');
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  const snapshot=()=>page.evaluate(()=>{
+    const rect=id=>document.querySelector(id).getBoundingClientRect().toJSON();
+    return {right:rect('.hud-right'),quest:rect('#questCard'),bag:rect('#bagHud'),shell:rect('#gameShell'),
+      time:parseFloat(getComputedStyle(document.querySelector('#timeText')).fontSize),
+      world:window.FishingAquariumDebug.viewport(),
+      collision:window.FishingAquariumDebug.canStand(848,368),
+      smoothing:document.querySelector('#worldCanvas').getContext('2d').imageSmoothingEnabled};
+  });
+  for(const viewport of [{width:1440,height:900},{width:1024,height:600},{width:700,height:480}]){
+    await page.setViewportSize(viewport);
+    await control.selectOption('1');
+    const original=await snapshot();
+    for(const scale of [1,1.25,1.5]){
+      await control.selectOption(String(scale));
+      const actual=await snapshot();
+      expect(actual.time).toBeCloseTo(original.time*scale,1);
+      expect(actual.right.left).toBeGreaterThanOrEqual(actual.quest.right+8);
+      expect(actual.right.right).toBeLessThan(actual.shell.right);
+      expect(actual.right.bottom).toBeLessThan(actual.bag.top);
+      expect(actual.world).toEqual(original.world);
+      expect(actual.collision).toBe(original.collision);
+      expect(actual.smoothing).toBe(false);
+    }
+  }
+  await page.reload();
+  await expect(control).toHaveValue('1.5');
+  await expect(page.locator('#locationText')).toHaveText('굽이물 마을');
+  await expect(page.locator('#moneyText')).toHaveText('0G');
+});
