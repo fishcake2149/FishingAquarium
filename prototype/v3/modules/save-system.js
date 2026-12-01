@@ -1,8 +1,8 @@
 (function exposeSaveSystem(root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./inventory.js') : root.FishingAquariumInventory);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.FishingAquariumSaveSystem = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule() {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule(inventoryApi) {
   'use strict';
 
   const SCENES = new Set(['village', 'aquarium', 'shop']);
@@ -34,6 +34,7 @@
 
   function createSaveSystem({ config, species, items, rods, bobbers, buildDefs, defaultState, storage, notify = () => {} }) {
     if (!config || !defaultState || !storage) throw new TypeError('config, defaultState and storage are required');
+    const inventoryRules=inventoryApi.createInventory({species,items,rods,bobbers});
     const speciesIds = new Set(Object.keys(species));
     const itemIds = new Set(Object.keys(items));
     const rodIds = new Set(Object.keys(rods));
@@ -47,6 +48,7 @@
       if (s !== source) report.issues.push('root: invalid object');
       const player = object(s.player);
       const inventory = object(s.inventory);
+      const hasSlots = Array.isArray(inventory.slots);
       const equipment = object(s.equipment);
       const aquarium = object(s.aquarium);
       const story = object(s.story);
@@ -73,18 +75,19 @@
         },
         inventory: {
           capacity: integer(inventory.capacity, d.inventory.capacity, 1, 99),
-          fish: sanitizeCounts(inventory.fish, speciesIds, report, 'inventory.fish'),
-          items: { ...d.inventory.items, ...sanitizeCounts(inventory.items, itemIds, report, 'inventory.items', 99) }
+          fish: hasSlots ? {} : sanitizeCounts(inventory.fish, speciesIds, report, 'inventory.fish'),
+          items: hasSlots ? {} : { ...d.inventory.items, ...sanitizeCounts(inventory.items, itemIds, report, 'inventory.items', 99) }
         },
         equipment: {
           ...d.equipment,
-          rod: rodIds.has(equipment.rod) ? equipment.rod : d.equipment.rod,
-          bobber: bobberIds.has(equipment.bobber) ? equipment.bobber : d.equipment.bobber,
+          rod: equipment.rod===null ? null : rodIds.has(equipment.rod) ? equipment.rod : d.equipment.rod,
+          bobber: equipment.bobber===null ? null : bobberIds.has(equipment.bobber) ? equipment.bobber : d.equipment.bobber,
           bait: equipment.bait == null || itemIds.has(equipment.bait) ? equipment.bait : null,
           active: equipment.active == null || itemIds.has(equipment.active) ? equipment.active : d.equipment.active,
           ownedRods: { ...d.equipment.ownedRods, ...sanitizeCounts(equipment.ownedRods, rodIds, report, 'equipment.ownedRods', 1) }
         },
         codex: {},
+        pendingCatch: null,
         aquarium: {
           ...d.aquarium,
           displayed: sanitizeCounts(aquarium.displayed, speciesIds, report, 'aquarium.displayed'),
@@ -108,6 +111,13 @@
         placed: [],
         stats: { caught: integer(stats.caught, d.stats.caught, 0) }
       };
+      inventoryRules.normalize(state,inventory,report);
+      const pending=object(s.pendingCatch);
+      if(speciesIds.has(pending.id)&&Number.isFinite(pending.size)&&pending.size>0){
+        state.pendingCatch={id:pending.id,size:pending.size};
+      }else if(s.pendingCatch!=null){
+        report.issues.push('pendingCatch: invalid capture');
+      }
       for (const [id, entry] of Object.entries(object(s.codex))) {
         if (!speciesIds.has(id)) { report.issues.push(`codex.${id}: unknown id`); continue; }
         const record = object(entry);

@@ -58,3 +58,34 @@ test('저장 공간 오류를 호출자와 사용자에게 알린다', () => {
   assert.equal(result.ok, false);
   assert.match(notices[0], /저장에 실패/);
 });
+
+test('구형 만석 가방과 미장착 낚싯대를 모두 보존하고 반복 정규화해도 복제하지 않는다',()=>{
+  const {system}=harness();
+  const fish=Object.fromEntries(Object.keys(data.SPECIES).slice(0,9).map(id=>[id,2]));
+  const legacy={version:31,inventory:{capacity:9,fish},equipment:{rod:'wide',ownedRods:{basic:1,wide:1}},
+    aquarium:{displayed:{minnow:3}},pendingCatch:{id:'carp',size:30}};
+  const {state,report}=system.normalize(legacy);
+  assert.equal(report.migrated,true);
+  assert.equal(state.inventory.capacity,10);
+  assert.deepEqual(state.inventory.fish,fish);
+  assert.deepEqual(state.inventory.slots[9],{kind:'rod',id:'basic',q:1,locked:false});
+  for(let i=0;i<3;i++){
+    assert.equal(system.save(state).ok,true);
+    assert.deepEqual(system.load().state,state);
+  }
+  assert.equal(state.equipment.rod,'wide');
+  assert.equal(state.aquarium.displayed.minnow,3);
+  assert.deepEqual(state.pendingCatch,{id:'carp',size:30});
+});
+
+test('새 저장의 슬롯과 명시적인 장비 해제 상태가 호환용 합계보다 우선한다',()=>{
+  const {system}=harness();
+  const {state}=system.normalize({version:31,inventory:{slots:[
+    null,{kind:'item',id:'iceBomb',q:2,locked:true},{kind:'rod',id:'basic',q:1},{kind:'bobber',id:'basic',q:1}
+  ],fish:{minnow:99}},equipment:{rod:null,bobber:null},pendingCatch:{id:'unknown',size:-1}});
+  assert.deepEqual(state.inventory.fish,{});
+  assert.equal(state.inventory.items.iceBomb,2);
+  assert.equal(state.inventory.slots[1].locked,true);
+  assert.deepEqual([state.equipment.rod,state.equipment.bobber],[null,null]);
+  assert.equal(state.pendingCatch,null);
+});

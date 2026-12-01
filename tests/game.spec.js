@@ -288,7 +288,7 @@ test('PC 테스트 페이지는 배포 저장과 분리되고 오래된 좌표�
 test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장한다', async ({ page }, testInfo) => {
   await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
     version:31, absoluteMinutes:540, player:{x:736,y:550,dir:'up'},
-    story:{stage:2,firstTankRepaired:true}, aquarium:{displayed:{crucian:2,shrimp:1}}
+    story:{stage:2,firstTankRepaired:true}, aquarium:{displayed:{crucian:2,shrimp:1}},inventory:{fish:{minnow:2}}
   })), SAVE_KEY);
   await page.goto('/prototype/v3/');
   const missing = await page.evaluate(async () => {
@@ -316,11 +316,19 @@ test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장�
   await testInfo.attach('aquarium', {path, contentType:'image/png'});
   await canvas.click({position:{x:420,y:300}});
   await expect(page.locator('#modalContent')).toContainText('메인 수조');
+  await page.locator('[data-action="tankAdd"][data-id="minnow"]').click();
+  let saved=await readSave(page);
+  expect(saved.inventory.fish.minnow).toBe(1);
+  expect(saved.aquarium.displayed.minnow).toBe(1);
+  await page.locator('[data-action="tankRemove"][data-id="minnow"]').click();
+  saved=await readSave(page);
+  expect(saved.inventory.fish.minnow).toBe(2);
+  expect(saved.aquarium.displayed.minnow).toBeUndefined();
 });
 
 test('마을에서 상점에 들어가 계산대를 이용한다', async ({ page }) => {
   await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
-    version:31, absoluteMinutes:540, player:{x:1392,y:1285,dir:'up'}
+    version:31, absoluteMinutes:540, player:{x:1392,y:1285,dir:'up'},money:500,inventory:{fish:{minnow:2}}
   })), SAVE_KEY);
   await page.goto('/prototype/v3/');
   await expect(page.locator('#interactionHint')).toContainText('상점');
@@ -332,6 +340,18 @@ test('마을에서 상점에 들어가 계산대를 이용한다', async ({ page
   await expect(page.locator('#interactionHint')).toContainText('계산대');
   await page.locator('#worldCanvas').click({position:{x:544,y:256}});
   await expect(page.locator('#modalContent')).toContainText('마르코의 연못 상점');
+  await page.locator('[data-action="buy"][data-id="wide"]').click();
+  await page.locator('[data-action="buy"][data-id="wideBait"]').click();
+  await page.locator('[data-action="shopTab"][data-id="sell"]').click();
+  await page.locator('[data-action="sell"][data-id="minnow"]').click();
+  const saved=await readSave(page);
+  expect(saved.money).toBe(257);
+  expect(saved.inventory.slots).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:'rod',id:'wide',q:1}),
+    expect.objectContaining({kind:'item',id:'wideBait',q:1}),
+    expect.objectContaining({kind:'fish',id:'minnow',q:1})
+  ]));
+  expect(saved.equipment.rod).toBe('basic');
 });
 
 async function openFreshGame(page) {
@@ -346,10 +366,10 @@ async function readSave(page) {
   return page.evaluate(key => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
 }
 
-async function openDeterministicFishing(page, randomValue, query = '') {
+async function openDeterministicFishing(page, randomValue, query = '', extra = {}) {
   await page.addInitScript(({ key, value, randomValue: fixedRandom }) => {
     Math.random = () => fixedRandom;
-    localStorage.setItem(key, JSON.stringify(value));
+    if(!localStorage.getItem(key))localStorage.setItem(key, JSON.stringify(value));
   }, {
     key: SAVE_KEY,
     randomValue,
@@ -358,7 +378,8 @@ async function openDeterministicFishing(page, randomValue, query = '') {
       absoluteMinutes: 480,
       weather: 'sunny',
       scene: 'village',
-      player: { x: 2240, y: 1260, dir: 'down' }
+      player: { x: 2240, y: 1260, dir: 'down' },
+      ...extra
     }
   });
   await page.goto('/prototype/v3/' + query);
@@ -1263,3 +1284,101 @@ test('7.4.5 게임 HUD 100·125·150%와 저장 복원 및 겹침 방지',async(
   await expect(page.locator('#locationText')).toHaveText('굽이물 마을');
   await expect(page.locator('#moneyText')).toHaveText('0G');
 });
+
+test('가방 드래그, 스택 분리와 합치기, 장비 교체 및 반복 저장', async ({page},testInfo) => {
+  await page.addInitScript(key=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,inventory:{capacity:9,fish:{minnow:5},items:{iceBomb:2}},
+      equipment:{rod:'basic',ownedRods:{basic:1,wide:1}},aquarium:{displayed:{carp:2}}
+    }));
+  },SAVE_KEY);
+  await page.goto('/prototype/v3/');
+  const slot=index=>page.locator(`[data-position="${index}"]`);
+  const action=name=>page.locator(`[data-bag-action="${name}"]`);
+  await page.locator('[data-panel="inventory"]').click();
+  await slot(0).dragTo(slot(3));
+  await expect(slot(3)).toHaveAccessibleName(/피라미 ×5/);
+  await slot(3).click();
+  await action('split').click();
+  await expect(slot(0)).toHaveAccessibleName(/피라미 ×2/);
+  await slot(0).dragTo(slot(3));
+  await expect(slot(3)).toHaveAccessibleName(/피라미 ×5/);
+  await slot(1).dragTo(slot(3));
+  await expect(slot(1)).toHaveAccessibleName(/피라미 ×5/);
+  await slot(2).dragTo(slot('rod'));
+  await expect(slot('rod')).toHaveAccessibleName(/와이드/);
+  await expect(slot(2)).toHaveAccessibleName(/기본 낚싯대/);
+  await slot('bobber').click();
+  await action('unequip').click();
+  await expect(slot('bobber')).toHaveAccessibleName(/비어 있음/);
+  await expect(slot(0)).toHaveAccessibleName(/기본 찌/);
+  await page.screenshot({path:testInfo.outputPath('inventory-equipment.png')});
+  await page.setViewportSize({width:760,height:480});
+  await expect(slot('rod')).toBeInViewport();
+  await expect(action('sort')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  for(let repeat=0;repeat<2;repeat++){
+    await page.reload();
+    await page.locator('[data-panel="equipment"]').click();
+    await expect(slot('rod')).toHaveAccessibleName(/와이드/);
+    await expect(slot('bobber')).toHaveAccessibleName(/비어 있음/);
+    await page.keyboard.press('Escape');
+    const save=await readSave(page);
+    expect(save.inventory.fish).toEqual({minnow:5});
+    expect(save.inventory.items.iceBomb).toBe(2);
+    expect(save.equipment.ownedRods).toEqual({basic:1,wide:1});
+    expect(save.aquarium.displayed).toEqual({carp:2});
+  }
+});
+
+for(const action of ['discard','release']){
+  test(`가득 찬 가방에서 포획 보류를 저장하고 ${action==='discard'?'귀한 스택 교체':'생물 놓아주기'}를 처리한다`,async ({page},testInfo)=>{
+    const slots=['loach','goldfish','crucian','snail','waterBug','frog','carp','shrimp','divingBeetle']
+      .map((id,i)=>({kind:'fish',id,q:2,locked:i===0}));
+    await openDeterministicFishing(page,0,'',{inventory:{capacity:9,slots},story:{stage:1,firstTankRepaired:true}});
+    await trackFishingState(page);
+    const dialog=page.locator('#modalContent');
+    await expect(dialog).toContainText('포획 보류');
+    const held=await readSave(page);
+    expect(held.pendingCatch.id).toBe('minnow');
+    expect(held.stats.caught).toBe(0);
+    await page.reload();
+    await expect(dialog).toContainText('포획 보류');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    const start=await page.evaluate(()=>window.FishingAquariumDebug.player());
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(200);
+    await page.keyboard.up('KeyD');
+    expect(await page.evaluate(()=>window.FishingAquariumDebug.player())).toEqual(start);
+    await page.locator('[data-position="0"]').click();
+    await expect(page.locator('[data-bag-action="discard"]')).toBeDisabled();
+    await page.locator('[data-position="rod"]').click();
+    await expect(page.locator('[data-bag-action="discard"]')).toBeDisabled();
+    await page.locator('[data-position="1"]').click();
+    if(action==='discard'){
+      await page.screenshot({path:testInfo.outputPath('pending-catch.png')});
+      const prompts=[];
+      const answer=prompt=>{prompts.push(prompt.message());return prompts.length===2?prompt.dismiss():prompt.accept();};
+      page.on('dialog',answer);
+      await page.locator('[data-bag-action="discard"]').click();
+      page.off('dialog',answer);
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]).toContain('금붕어 ×2');
+      expect((await readSave(page)).pendingCatch.id).toBe('minnow');
+      page.on('dialog',prompt=>prompt.accept());
+    }
+    await page.locator(`[data-bag-action="${action}"]`).click();
+    await expect(page.locator('#modalLayer')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('#modalLayer')).toBeHidden();
+    const saved=await readSave(page);
+    const kept=action==='discard';
+    expect(saved.pendingCatch).toBeNull();
+    expect(saved.inventory.fish.goldfish||0).toBe(kept?0:2);
+    expect(saved.inventory.fish.loach).toBe(2);
+    expect(saved.stats.caught).toBe(kept?1:0);
+    expect(saved.codex.minnow?.count||0).toBe(kept?1:0);
+    expect(saved.story.stage).toBe(kept?2:1);
+  });
+}

@@ -143,8 +143,16 @@ function facingVec(){return state.player.dir==='up'?{x:0,y:-1}:state.player.dir=
 const tileRect=o=>rect(o.tx*TILE,o.ty*TILE,o.tw*TILE,o.th*TILE);
 function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 
-function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},inventory:{capacity:9,fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
+function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},pendingCatch:null,inventory:{capacity:9,slots:Array(9).fill(null),fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
 let state=defaultState();
+const bagCatalog={fish:SPECIES,item:ITEMS,rod:RODS,bobber:BOBBERS};
+const BAG=window.FishingAquariumInventory.createInventory({species:SPECIES,items:ITEMS,rods:RODS,bobbers:BOBBERS});
+const speciesBagIcons={shrimp:'shrimp',snail:'bag-snail',waterBug:'bag-insect',divingBeetle:'bag-insect',
+  frog:'bag-frog',salamander:'bag-newt',softshell:'bag-turtle'};
+function inventoryIcon({kind,id}){
+  const icon=kind==='fish'?(speciesBagIcons[id]||'fish'):kind==='item'?(id==='iceBomb'?'ice':'bait'):kind;
+  return './assets/pixel/'+icon+'.png';
+}
 const SAVE_SYSTEM=window.FishingAquariumSaveSystem.createSaveSystem({config:CONFIG,species:SPECIES,items:ITEMS,rods:RODS,bobbers:BOBBERS,buildDefs:BUILD_DEFS,defaultState,storage:localStorage,notify:message=>showToast(message,4)});
 let lastLoadReport=null;
 function normalizeState(source){const normalized=SAVE_SYSTEM.normalize(source);state=normalized.state;return normalized.report}
@@ -341,13 +349,12 @@ function npcTarget(n){
 function updateNpcs(dt){if(state.scene!=='village'||ui.modal||fishing)return;for(const n of npcs){n.repath-=dt;if(n.repath<=0){n.repath=4+Math.random()*2;const t=npcTarget(n);if(t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&dist(n.x,n.y,t.x,t.y)>22){n.path=findPath(n.x,n.y,t.x,t.y);n.pathIndex=0}}const p=n.path[n.pathIndex];if(!p){n.moving=false;continue}const dx=p.x-n.x,dy=p.y-n.y,d=Math.hypot(dx,dy);if(d<3){n.pathIndex++;n.moving=false;continue}n.moving=true;if(Math.abs(dx)>Math.abs(dy))n.dir=dx<0?'left':'right';else n.dir=dy<0?'up':'down';const sp=n.speed*dt,nx=n.x+dx/d*sp,ny=n.y+dy/d*sp;if(traversalGrid&&(!passageStep(n.x,n.y,nx,ny)||isSolidVillage(nx,ny,6))){n.path=[];n.moving=false;continue}n.x=nx;n.y=ny}}
 
 // --- Economy / inventory / time ----------------------------------------------
-const fishCount=id=>state.inventory.fish[id]||0,itemCount=id=>state.inventory.items[id]||0;
-const uniqueStacks=()=>Object.values(state.inventory.fish).filter(v=>v>0).length+Object.values(state.inventory.items).filter(v=>v>0).length;
-function bagSpaceFor(kind,id){const g=kind==='fish'?state.inventory.fish:state.inventory.items;return(g[id]||0)>0||uniqueStacks()<state.inventory.capacity}
-function addFish(id,q=1){if(!bagSpaceFor('fish',id))return false;state.inventory.fish[id]=(state.inventory.fish[id]||0)+q;return true}
-function removeFish(id,q=1){if(fishCount(id)<q)return false;state.inventory.fish[id]-=q;if(state.inventory.fish[id]<=0)delete state.inventory.fish[id];return true}
-function addItem(id,q=1){if(!bagSpaceFor('item',id))return false;state.inventory.items[id]=clamp((state.inventory.items[id]||0)+q,0,ITEMS[id]?.stack||999);return true}
-function removeItem(id,q=1){if(itemCount(id)<q)return false;state.inventory.items[id]-=q;if(state.inventory.items[id]<=0)state.inventory.items[id]=0;return true}
+const itemCount=id=>BAG.count(state,'item',id);
+const uniqueStacks=()=>state.inventory.slots.filter(Boolean).length;
+const bagSpaceFor=(kind,id)=>BAG.room(state,kind,id);
+const addFish=(id,q=1)=>BAG.add(state,'fish',id,q);
+const removeFish=(id,q=1)=>BAG.remove(state,'fish',id,q);
+const removeItem=(id,q=1)=>BAG.remove(state,'item',id,q);
 const fishSize=id=>RULES.fishSize(id);
 function recordCatch(id,size){const rec=state.codex[id]||{count:0,minSize:null,maxSize:null,firstLocation:'연못 마을',firstDay:state.day},record=rec.maxSize==null||size>rec.maxSize;rec.count++;rec.minSize=rec.minSize==null?size:Math.min(rec.minSize,size);rec.maxSize=rec.maxSize==null?size:Math.max(rec.maxSize,size);rec.lastDay=state.day;state.codex[id]=rec;state.stats.caught++;return record}
 const displayedTotal=RULES.displayedTotal;
@@ -365,7 +372,7 @@ function updateVisitors(dt){if(!state.aquarium.isOpen||reputation()<=0||!aquariu
 
 // --- Fishing -----------------------------------------------------------------
 function castWaterDepth(x,y){return crossingAt(x,y)?null:getWaterDepth(x,y);}
-function canStartCast(){if(state.scene!=='village'||ui.modal||fishing||buildState.active)return false;const f=facingVec();for(let d=22;d<=126;d+=6)if(castWaterDepth(state.player.x+f.x*d,state.player.y+f.y*d))return true;return false}
+function canStartCast(){if(state.scene!=='village'||!state.equipment.rod||ui.modal||fishing||buildState.active)return false;const f=facingVec();for(let d=22;d<=126;d+=6)if(castWaterDepth(state.player.x+f.x*d,state.player.y+f.y*d))return true;return false}
 function startCast(){if(!canStartCast())return false;cast={mode:'charging',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0};dom.castGauge.classList.remove('hidden');return true}
 function updateCast(dt){if(cast.mode==='charging'){cast.value+=cast.dir*92*dt;if(cast.value>=100){cast.value=100;cast.dir=-1}else if(cast.value<=0){cast.value=0;cast.dir=1}const f=facingVec(),d=lerp(CONFIG.castMinDistance,CONFIG.castMaxDistance,cast.value/100);cast.landing={x:state.player.x+f.x*d,y:state.player.y+f.y*d};cast.depth=castWaterDepth(cast.landing.x,cast.landing.y);dom.castFill.style.width=`${cast.value}%`;dom.castMarker.style.left=`calc(${cast.value}% - 2px)`;dom.castDepthHint.textContent=cast.depth?`${DEPTH[cast.depth].label} · ${DEPTH[cast.depth].name}`:'이 거리에는 물이 없음'}else if(cast.mode==='waiting'){cast.pulse+=dt*4;cast.biteTimer-=dt;if(cast.biteTimer<=0){const s=chooseBite(cast.depth);if(!s){showToast('지금 이 수심에는 입질이 거의 없네요.');resetCast();return}startFishing(s)}}}
 function releaseCast(){if(cast.mode!=='charging')return;dom.castGauge.classList.add('hidden');if(!cast.landing||!cast.depth){showToast('찌가 물에 닿지 않았어요.');resetCast();return}cast.mode='waiting';cast.biteTimer=lerp(CONFIG.biteMin,CONFIG.biteMax,Math.random())/(BOBBERS[state.equipment.bobber]?.biteMult||1);if(state.equipment.bait&&itemCount(state.equipment.bait)>0){removeItem(state.equipment.bait,1);if(itemCount(state.equipment.bait)<=0)state.equipment.bait=null}showToast(`${DEPTH[cast.depth].label}에 찌가 떨어졌습니다.`);saveGame()}
@@ -382,8 +389,39 @@ function updateFishing(dt){
   const outcome=FISHING.updateSession(fishing,{dt,hold:input.pointerDown,barAcceleration:BAR_ACCEL,catchGaugeAfter:RULES.catchGaugeAfter});
   if(outcome==='success')resolveFishing(true);else if(outcome==='failure')resolveFishing(false)
 }
-function useIceBomb(){if(!fishing||fishing.ice>0||itemCount('iceBomb')<=0)return;removeItem('iceBomb',1);fishing.ice=3;dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;saveGame()}
-function resolveFishing(ok){if(!fishing||fishing.result)return;const s=fishing.species,size=ok?fishSize(s.id):null,outcome=RULES.resolveFishingOutcome(ok,bagSpaceFor('fish',s.id));if(outcome==='caught'){addFish(s.id,1);const rec=recordCatch(s.id,size);fishing.result={ok:true,size,record:rec};if(state.story.stage===1)state.story.stage=2;showToast(rec?`★ 신기록! ${s.name} ${size.toFixed(1)}cm`:`잡았다! ${s.name} ${size.toFixed(1)}cm`)}else if(outcome==='full'){fishing.result={ok:false,full:true};showToast('가방이 가득 찼습니다.')}else{fishing.result={ok:false};showToast('놓쳤다!')}fishing.resultTimer=1.15;saveGame();refreshHud(true)}
+function useIceBomb(){
+  if(!fishing||fishing.ice>0||!removeItem('iceBomb'))return;
+  fishing.ice=3;dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;saveGame();
+}
+function acceptCatch(id,size){
+  if(!addFish(id))return null;
+  const record=recordCatch(id,size);
+  if(state.story.stage===1)state.story.stage=2;
+  return {ok:true,size,record};
+}
+function announceCatch(name,{size,record}){
+  showToast(record?`★ 신기록! ${name} ${size.toFixed(1)}cm`:`잡았다! ${name} ${size.toFixed(1)}cm`);
+}
+function resolveFishing(ok){
+  if(!fishing||fishing.result)return;
+  const {id,name}=fishing.species;
+  if(ok){
+    const size=fishSize(id);
+    const accepted=acceptCatch(id,size);
+    if(!accepted){
+      state.pendingCatch={id,size};
+      finishFishing();input.keys.clear();
+      saveGame();refreshHud(true);inventoryUI.open('pendingCatch');
+      return;
+    }
+    fishing.result=accepted;
+    announceCatch(name,accepted);
+  }else{
+    fishing.result={ok:false};
+    showToast('놓쳤다!');
+  }
+  fishing.resultTimer=1.15;saveGame();refreshHud(true);
+}
 function finishFishing(){dom.fishingOverlay.classList.add('hidden');canvas.style.filter='';fishing=null;input.pointerDown=false;resetCast()}
 
 // --- Movement & interactions --------------------------------------------------
@@ -432,12 +470,77 @@ function rotatePlacement(){if(!buildState.active)return;const d=BUILD_DEFS[build
 // --- Modal UI ----------------------------------------------------------------
 function showToast(text,d=2.2){dom.toast.textContent=text;dom.toast.classList.remove('hidden');ui.toast=d}
 function updateToast(dt){if(ui.toast>0){ui.toast-=dt;if(ui.toast<=0)dom.toast.classList.add('hidden')}}
-function openModal(kind,html){ui.modal=kind;dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
-function closeModal(save=true){ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
+function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
+function closeModal(save=true){if(state.pendingCatch)return;ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
 function showDialogue(name,text,emoji='🙂'){openModal('dialogue',`<div class="dialogue-portrait">${emoji}</div><div class="dialogue-name">${escapeHtml(name)}</div><div class="dialogue-text">${escapeHtml(text)}</div>`)}
-function openInventory(){const slots=[];for(const[id,q]of Object.entries(state.inventory.fish))if(q>0){const s=SPECIES[id];slots.push({icon:s.icon,name:s.name,q,meta:`${s.rarity} · ${s.price}G`})}for(const[id,q]of Object.entries(state.inventory.items))if(q>0){const it=ITEMS[id];slots.push({icon:it.icon,name:it.name,q,meta:it.description})}while(slots.length<state.inventory.capacity)slots.push(null);openModal('inventory',`<h2 class="panel-title">🎒 가방 · ${uniqueStacks()}/${state.inventory.capacity}칸</h2><div class="panel-sub">생물은 같은 종끼리 한 슬롯에 합쳐집니다. 개체 크기는 도감 기록으로 남습니다.</div><div class="inventory-grid">${slots.slice(0,state.inventory.capacity).map((s,i)=>s?`<div class="inventory-slot"><span class="slot-no">${i+1}</span><span class="big-icon">${s.icon}</span><b>${s.name}</b><div class="quantity">×${s.q}</div><small>${s.meta}</small></div>`:`<div class="inventory-slot"><span class="slot-no">${i+1}</span><span class="big-icon" style="opacity:.15">·</span><small>빈 칸</small></div>`).join('')}</div>`)}
+const inventoryUI=window.FishingAquariumInventoryUI.createInventoryUI({
+  container:dom.modalContent,getState:()=>state,show:openModal,
+  change:changeBag,resolve:resolvePendingCatch,catalog:bagCatalog,iconPath:inventoryIcon,escape:escapeHtml
+});
+function openBag(kind){
+  if(state.pendingCatch)return;
+  if(fishing||cast.mode!=='idle'){showToast('낚시가 끝난 뒤 가방을 열 수 있습니다.');return;}
+  inventoryUI.open(kind);
+}
+function changeBag(action,from,to){
+  if(state.pendingCatch||fishing||cast.mode!=='idle')return '낚시가 끝난 뒤 조작할 수 있습니다.';
+  const before=structuredClone(state);
+  let applied=false;
+  if(action==='transfer'){
+    if(Number.isInteger(from)&&Number.isInteger(to))applied=BAG.move(state,from,to);
+    else if(Number.isInteger(from))applied=BAG.equip(state,from,to);
+    else if(Number.isInteger(to))applied=BAG.unequip(state,from,to);
+    if(!applied)return '빈 슬롯 또는 장착할 수 있는 슬롯을 선택하세요. 잠긴 장비는 장착할 수 없습니다.';
+  }else if(action==='unequip'){
+    applied=BAG.unequip(state,from);
+    if(!applied)return '장비를 돌려놓으려면 가방에 빈 슬롯이 필요합니다.';
+  }else if(action==='split'){
+    applied=BAG.split(state,from);
+    if(!applied)return '스택을 나누려면 가방에 빈 슬롯이 필요합니다.';
+  }else if(action==='sort'){
+    BAG.sort(state);applied=true;
+  }else if(action==='lock'){
+    const entry=state.inventory.slots[from];
+    if(entry){entry.locked=!entry.locked;BAG.sync(state);applied=true;}
+  }else if(action==='bait'){
+    const choices=[null,...['wideBait','curiosityBait'].filter(id=>BAG.count(state,'item',id,true))];
+    state.equipment.bait=choices[(choices.indexOf(state.equipment.bait)+1)%choices.length];
+    applied=true;
+  }
+  if(!applied)return '슬롯을 선택하세요.';
+  if(!saveGame()){state=before;return '저장에 실패했습니다. 가방 변경을 되돌렸습니다.';}
+  refreshHud(true);
+  return '';
+}
+function resolvePendingCatch(action,index){
+  const pending=state.pendingCatch;
+  if(!pending)return '보류한 생물이 없습니다.';
+  const taking=action==='discard';
+  if(taking){
+    const entry=state.inventory.slots[index];
+    if(!entry||entry.locked)return '잠기지 않은 가방 스택을 선택하세요.';
+    const data=bagCatalog[entry.kind][entry.id];
+    if(!confirm(`${data.name} ×${entry.q}을(를) 버리고 잡은 생물을 보관할까요?`))return '버리기를 취소했습니다.';
+    if((entry.kind==='rod'||entry.kind==='bobber'||(entry.kind==='fish'&&data.rarity!=='일반'))&&
+       !confirm(`귀한 생물 또는 장비입니다. ${data.name} ×${entry.q}을(를) 정말 버릴까요?`))return '버리기를 취소했습니다.';
+  }
+  const before=structuredClone(state);
+  let accepted;
+  if(taking){
+    BAG.discard(state,index);
+    accepted=acceptCatch(pending.id,pending.size);
+    if(!accepted){state=before;return '가방에 공간을 확보하지 못했습니다.';}
+  }
+  state.pendingCatch=null;
+  if(!saveGame()){state=before;return '저장에 실패했습니다. 잡은 생물은 보류 상태에 남아 있습니다.';}
+  closeModal(false);
+  if(accepted)announceCatch(SPECIES[pending.id].name,accepted);
+  else showToast('잡은 생물을 물에 놓아주었습니다.');
+  return '';
+}
+function openInventory(){openBag('inventory')}
 function openCodex(){const cards=Object.values(SPECIES).map(s=>{const r=state.codex[s.id],depth=s.id==='loach'?'근 · 비 오는 날 원':s.depths.map(d=>DEPTH[d].name.replace('거리','')).join('/');return`<div class="panel-card codex-card ${r?'':'locked'} ${s.rarity==='고급'?'rarity-advanced':''}"><b>${r?s.icon:'?'} ${r?s.name:'???'}</b>${r?`잡은 횟수 ${r.count}<br>최대 ${r.maxSize?.toFixed(1)??'—'}cm<br>최소 ${r.minSize?.toFixed(1)??'—'}cm<br>수심 ${depth}<br>시간 ${s.time==='night'?'밤 20:00–04:00':'종일'}<br>날씨 ${s.weather.map(w=>WEATHER[w].name).join('/')}`:'아직 발견하지 못했습니다.'}</div>`}).join('');openModal('codex',`<h2 class="panel-title">📖 연못 생물 도감 · ${Object.keys(state.codex).length}/14</h2><div class="panel-sub">크기는 잡을 때마다 측정되지만 가방에 개체별로 저장하지 않습니다.</div><div class="panel-grid">${cards}</div>`)}
-function openEquipment(){openModal('equipment',`<h2 class="panel-title">🎣 낚시 장비</h2><div class="equipment-grid"><div class="equip-card"><b>낚싯대</b><strong>${RODS[state.equipment.rod].name}</strong><p>${RODS[state.equipment.rod].description}</p>${state.equipment.ownedRods.wide?`<button class="panel-action" data-action="equipRod" data-id="${state.equipment.rod==='wide'?'basic':'wide'}">교체</button>`:''}</div><div class="equip-card"><b>찌</b><strong>${BOBBERS[state.equipment.bobber].name}</strong><p>${BOBBERS[state.equipment.bobber].description}</p></div><div class="equip-card"><b>미끼</b><strong>${state.equipment.bait?ITEMS[state.equipment.bait].name:'장착 안 함'}</strong><p>와이드 ${itemCount('wideBait')} · 호기심 ${itemCount('curiosityBait')}</p><button class="panel-action" data-action="cycleBait">미끼 변경</button></div><div class="equip-card"><b>액티브</b><strong>얼음 폭탄</strong><p>보유 ${itemCount('iceBomb')}개</p></div></div>`)}
+function openEquipment(){openBag('equipment')}
 function displayedAllTotal(){let t=displayedTotal(state.aquarium.displayed);for(const p of state.placed)t+=displayedTotal(p.fish||{});return t}
 function openAquariumStatus(){const last=state.lastSettlement;openModal('aquarium',`<h2 class="panel-title">🐠 아쿠아리움 상태</h2><div class="panel-grid"><div class="panel-card"><b>운영</b>${state.aquarium.isOpen?'마을 주민 대상 재개장':'아직 폐업 상태'}<br>전시 생물 ${displayedAllTotal()}마리<br>평판 ${reputation()}</div><div class="panel-card"><b>오늘</b>방문 ${state.aquarium.todayVisitors}명<br>정산 대기 ${state.aquarium.todayTicketRevenue}G</div><div class="panel-card"><b>누적</b>입장 ${state.aquarium.totalVisitors}명<br>입장 포기 ${state.aquarium.turnedAway}명</div>${last?`<div class="panel-card"><b>최근 정산</b>${last.day}일 · ${last.visitors}명<br>순수익 ${last.net}G</div>`:''}</div><div class="panel-sub" style="margin-top:12px">입장료 변경과 시간 넘기기는 관리자실 장부에서만 할 수 있습니다.</div>`)}
 function openManager(){openModal('manager',`<h2 class="panel-title">📒 관리자실 장부</h2><div class="panel-card"><b>입장료 관리</b><div class="manager-row"><button data-action="ticketMinus">−</button><div class="manager-price">${state.aquarium.ticketPrice}G</div><button data-action="ticketPlus">＋</button></div>추천 ${recommendedTicket()}G · 예상 입장 확률 ${Math.round(acceptance()*100)}%</div><div class="panel-card" style="margin-top:10px"><b>선택적 휴식</b><div class="manager-row"><button class="panel-action gold" data-action="sleep6">다음 06:00까지 쉬기</button><button class="panel-action" data-action="skipNoon">다음 12:00까지 쉬기</button></div></div>`)}
@@ -448,7 +551,7 @@ function openShop(){ui.shopTab='buy';renderShop()}
 function renderShop(){const buy=[{kind:'rod',id:'wide',name:RODS.wide.name,price:RODS.wide.buy,desc:RODS.wide.description,owned:state.equipment.ownedRods.wide},{kind:'item',id:'wideBait',name:ITEMS.wideBait.name,price:ITEMS.wideBait.price,desc:ITEMS.wideBait.description},{kind:'item',id:'curiosityBait',name:ITEMS.curiosityBait.name,price:ITEMS.curiosityBait.price,desc:ITEMS.curiosityBait.description},{kind:'item',id:'iceBomb',name:ITEMS.iceBomb.name,price:ITEMS.iceBomb.price,desc:ITEMS.iceBomb.description}].map(i=>`<div class="panel-card"><b>${i.name}</b>${i.desc}<br><strong>${i.price}G</strong><button data-action="buy" data-kind="${i.kind}" data-id="${i.id}" ${i.owned?'disabled':''}>${i.owned?'보유 중':'구매'}</button></div>`).join(''),sell=Object.entries(state.inventory.fish).filter(([,q])=>q>0).map(([id,q])=>`<div class="panel-card"><b>${SPECIES[id].icon} ${SPECIES[id].name} ×${q}</b>1마리 ${SPECIES[id].price}G<button data-action="sell" data-id="${id}">1마리 판매</button></div>`).join('');openModal('shop',`<h2 class="panel-title">🏪 마르코의 연못 상점 · ${state.money}G</h2><div class="panel-sub">“어서 와. 연못에서 쓸 만한 것들만 골라놨어.”</div><div class="shop-tabs"><button data-action="shopTab" data-id="buy" class="${ui.shopTab==='buy'?'active':''}">물품 구매</button><button data-action="shopTab" data-id="sell" class="${ui.shopTab==='sell'?'active':''}">생물 판매</button></div><div class="panel-grid">${ui.shopTab==='buy'?buy:(sell||'<div class="panel-card">판매할 생물이 없습니다.</div>')}</div>`)}
 function openSettlement(s){openModal('settlement',`<h2 class="panel-title">🌅 ${s.day}일 영업 정산</h2><div class="panel-card">방문객 ${s.visitors}명<br>입장료 수익 ${s.revenue}G<br>평균 만족도 ${s.avgSatisfaction}%<hr><b>순수익 ${s.net}G</b></div>`)}
 function bindModalActions(){dom.modalContent.querySelectorAll('[data-action]').forEach(btn=>btn.addEventListener('click',()=>handleModalAction(btn.dataset.action,btn.dataset.id,btn.dataset.kind,btn.dataset.uid)))}
-function handleModalAction(action,id,kind,uid){if(action==='equipRod'){state.equipment.rod=id;openEquipment();return}if(action==='cycleBait'){const opts=[null,'wideBait','curiosityBait'].filter(x=>!x||itemCount(x)>0);let i=opts.indexOf(state.equipment.bait);state.equipment.bait=opts[(i+1)%opts.length];openEquipment();return}if(action==='ticketMinus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice-1,0,50);openManager();return}if(action==='ticketPlus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice+1,0,50);openManager();return}if(action==='sleep6'){closeModal();skipToHour(6);return}if(action==='skipNoon'){closeModal();skipToHour(12);return}if(action==='shopTab'){ui.shopTab=id;renderShop();return}if(action==='buy'){if(kind==='rod'){const r=RODS[id];if(!state.equipment.ownedRods[id]&&state.money>=r.buy){state.money-=r.buy;state.equipment.ownedRods[id]=1;state.equipment.rod=id;showToast(`${r.name} 구매·장착`)}else showToast('골드가 부족합니다.')}else{const it=ITEMS[id];if(state.money<it.price)showToast('골드가 부족합니다.');else if(!bagSpaceFor('item',id))showToast('가방 슬롯이 부족합니다.');else{state.money-=it.price;addItem(id,1);showToast(`${it.name} 구매`)}}renderShop();saveGame();return}if(action==='sell'){const s=SPECIES[id];if(removeFish(id,1)){state.money+=s.price;showToast(`${s.name} 판매 +${s.price}G`)}renderShop();saveGame();return}if(action==='tankAdd'||action==='tankRemove'){let map,cap;if(kind==='main'){map=state.aquarium.displayed;cap=state.aquarium.mainTankCapacity}else{const p=state.placed.find(x=>x.uid===uid);if(!p)return;map=p.fish||(p.fish={});cap=BUILD_DEFS[p.type].capacity}if(action==='tankAdd'){if(displayedTotal(map)<cap&&removeFish(id,1)){map[id]=(map[id]||0)+1;if(state.story.firstTankRepaired&&!state.aquarium.isOpen){state.aquarium.isOpen=true;state.story.localReopening=true;state.story.stage=Math.max(state.story.stage,3);showToast('작은 재개장! 마을 주민들이 찾아오기 시작합니다.')}}}else if((map[id]||0)>0&&bagSpaceFor('fish',id)){map[id]--;if(map[id]<=0)delete map[id];addFish(id,1)}if(kind==='main')openMainTank();else openPlacedTank(uid);saveGame();return}if(action==='place'){startPlacement(id);return}}
+function handleModalAction(action,id,kind,uid){if(action==='ticketMinus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice-1,0,50);openManager();return}if(action==='ticketPlus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice+1,0,50);openManager();return}if(action==='sleep6'){closeModal();skipToHour(6);return}if(action==='skipNoon'){closeModal();skipToHour(12);return}if(action==='shopTab'){ui.shopTab=id;renderShop();return}if(action==='buy'){const item=bagCatalog[kind][id],price=kind==='rod'?item.buy:item.price;if(state.money<price)showToast('골드가 부족합니다.');else if(!BAG.add(state,kind,id))showToast('가방 슬롯 또는 보유 한도가 부족합니다.');else{state.money-=price;showToast(`${item.name} 구매`)}renderShop();saveGame();return}if(action==='sell'){const s=SPECIES[id];if(removeFish(id,1)){state.money+=s.price;showToast(`${s.name} 판매 +${s.price}G`)}renderShop();saveGame();return}if(action==='tankAdd'||action==='tankRemove'){let map,cap;if(kind==='main'){map=state.aquarium.displayed;cap=state.aquarium.mainTankCapacity}else{const p=state.placed.find(x=>x.uid===uid);if(!p)return;map=p.fish||(p.fish={});cap=BUILD_DEFS[p.type].capacity}if(action==='tankAdd'){if(displayedTotal(map)<cap&&removeFish(id,1)){map[id]=(map[id]||0)+1;if(state.story.firstTankRepaired&&!state.aquarium.isOpen){state.aquarium.isOpen=true;state.story.localReopening=true;state.story.stage=Math.max(state.story.stage,3);showToast('작은 재개장! 마을 주민들이 찾아오기 시작합니다.')}}}else if((map[id]||0)>0&&bagSpaceFor('fish',id)){map[id]--;if(map[id]<=0)delete map[id];addFish(id,1)}if(kind==='main')openMainTank();else openPlacedTank(uid);saveGame();return}if(action==='place'){startPlacement(id);return}}
 
 // --- HUD ---------------------------------------------------------------------
 function questInfo(){if(!state.story.firstTankRepaired)return{title:'다시 물이 흐르도록',text:'브루노에게 말을 걸어 첫 수조를 확인하세요.'};if(state.story.stage<=1)return{title:'첫 번째 생명',text:'연못 물가에서 수심 색을 보고 낚시해 생물을 한 마리 잡아보세요.'};if(state.story.stage===2)return{title:'첫 번째 전시',text:'아쿠아리움 메인 수조에 잡은 생물을 한 마리 전시하세요.'};return{title:'작은 재개장',text:'낚시·전시·판매를 이어가며 아쿠아리움을 키워보세요.'}}
@@ -459,7 +562,7 @@ function locationName(){if(state.scene==='home')return'연못 마을 · 주택';
   if(mapMode==='village6'&&p.x>=8*TILE&&p.x<16*TILE&&p.y>=10*TILE&&p.y<16*TILE)return'연못 마을 · 중앙 광장';
   return'연못 마을';
 }if(p.y<27*TILE)return p.x<14*TILE?'연못 마을 · 버스정류장':'연못 마을 · 아쿠아리움 언덕';if(p.y<38*TILE&&p.x>27*TILE&&p.x<36*TILE)return'연못 마을 · 내리막 계단길';if(pondNorm(p.x,p.y)<1.35)return'연못 마을 · 중앙 연못';if(p.y<46*TILE)return'연못 마을 · 윗마을';if(p.x<40*TILE)return'연못 마을 · 서쪽 주택가';if(p.x>92*TILE)return'연못 마을 · 동쪽 주택가';return'연못 마을'}
-function refreshHud(force=false){const bucket=Math.floor(performance.now()/250);if(!force&&bucket===ui.lastHud)return;ui.lastHud=bucket;dom.dateText.textContent=`${state.day}일`;dom.timeText.textContent=fmtTime(state.minute);dom.weatherText.textContent=`${currentWeather().icon} ${currentWeather().name}`;dom.locationText.textContent=locationName();dom.moneyText.textContent=`${state.money}G`;const q=questInfo();dom.questTitle.textContent=q.title;dom.questText.textContent=q.text;const stacks=[];for(const[id,n]of Object.entries(state.inventory.fish))if(n>0)stacks.push({icon:SPECIES[id].icon,name:SPECIES[id].name,q:n});for(const[id,n]of Object.entries(state.inventory.items))if(n>0)stacks.push({icon:ITEMS[id].icon,name:ITEMS[id].name,q:n});dom.bagUsage.textContent=`${stacks.length}/${state.inventory.capacity}`;dom.bagGrid.innerHTML=Array.from({length:state.inventory.capacity},(_,i)=>{const s=stacks[i];return s?`<div class="bag-slot" title="${s.name}"><span class="icon">${s.icon}</span><span class="name">${s.name}</span><span class="qty">×${s.q}</span></div>`:'<div class="bag-slot empty"></div>'}).join('');dom.buildButton.classList.toggle('hidden',state.scene!=='aquarium');dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;updateInteractionHint()}
+function refreshHud(force=false){const bucket=Math.floor(performance.now()/250);if(!force&&bucket===ui.lastHud)return;ui.lastHud=bucket;dom.dateText.textContent=`${state.day}일`;dom.timeText.textContent=fmtTime(state.minute);dom.weatherText.textContent=`${currentWeather().icon} ${currentWeather().name}`;dom.locationText.textContent=locationName();dom.moneyText.textContent=`${state.money}G`;const q=questInfo();dom.questTitle.textContent=q.title;dom.questText.textContent=q.text;dom.bagUsage.textContent=`${uniqueStacks()}/${state.inventory.capacity}`;dom.bagGrid.innerHTML=state.inventory.slots.slice(0,9).map(entry=>{if(!entry)return '<div class="bag-slot empty"></div>';const name=escapeHtml(bagCatalog[entry.kind][entry.id].name);return `<div class="bag-slot" title="${name}"><img class="hud-item-icon" src="${inventoryIcon(entry)}" alt=""><span class="name">${name}</span><span class="qty">×${entry.q}</span></div>`;}).join('');dom.buildButton.classList.toggle('hidden',state.scene!=='aquarium');dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;updateInteractionHint()}
 function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text='좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(rectContains(managerRoom,state.player.x,state.player.y,30))text='관리자실 · 장부를 좌클릭';else if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){dom.interactionHint.innerHTML=`<b>●</b> ${text}`;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
 
 // --- Rendering ---------------------------------------------------------------
@@ -664,19 +767,21 @@ function updateCamera(dt){const s=sceneSize();if(state.scene==='home'){camera.x=
 function fixedUpdate(dt){if(!fishing&&!ui.modal){advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
 
 function keyCode(e){if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))return e.code;const k=String(e.key||'').toLowerCase();return k==='w'?'KeyW':k==='a'?'KeyA':k==='s'?'KeyS':k==='d'?'KeyD':null}
-document.addEventListener('keydown',e=>{const c=keyCode(e);if(c){input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
+document.addEventListener('keydown',e=>{const c=keyCode(e);if(c){if(!ui.modal)input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
 document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);e.preventDefault()}},true);
 window.addEventListener('blur',()=>{input.keys.clear();input.pointerDown=false});
 canvas.tabIndex=0;
 canvas.addEventListener('pointermove',pointerWorld);
 canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=true;canvas.focus({preventScroll:true});if(buildState.active){confirmPlacement();e.preventDefault();return}if(fishing||ui.modal)return;if(targetAtPointer())return;if(cast.mode==='idle'&&startCast())e.preventDefault()});
-canvas.addEventListener('pointerup',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=false;if(fishing)return;if(buildState.active)return;if(cast.mode==='charging'){releaseCast();return}if(cast.mode==='waiting'){resetCast();showToast('찌를 회수했습니다.');return}handleWorldClick()});
+canvas.addEventListener('pointerup',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=false;if(fishing||ui.modal)return;if(buildState.active)return;if(cast.mode==='charging'){releaseCast();return}if(cast.mode==='waiting'){resetCast();showToast('찌를 회수했습니다.');return}handleWorldClick()});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 dom.fishingOverlay.addEventListener('pointerdown',e=>{if(e.button===0)input.pointerDown=true});dom.fishingOverlay.addEventListener('pointerup',e=>{if(e.button===0)input.pointerDown=false});dom.iceBombButton.addEventListener('pointerdown',e=>{e.stopPropagation();input.pointerDown=false;useIceBomb()});dom.modalClose.addEventListener('click',()=>closeModal());dom.modalBackdrop.addEventListener('click',()=>closeModal());
 document.querySelectorAll('[data-panel]').forEach(btn=>btn.addEventListener('click',()=>{const p=btn.dataset.panel;if(p==='inventory')openInventory();else if(p==='codex')openCodex();else if(p==='equipment')openEquipment();else if(p==='aquarium')openAquariumStatus()}));
 dom.buildButton.addEventListener('click',openBuildMenu);dom.rotateBuild.addEventListener('click',rotatePlacement);dom.cancelBuild.addEventListener('click',cancelPlacement);
-dom.resetButton.addEventListener('click',()=>{if(!confirm('낚시 아쿠아리움 v3.1 저장 데이터를 초기화할까요?'))return;localStorage.removeItem(CONFIG.saveKey);normalizeState(defaultState());npcs.splice(0,npcs.length,...npcDefs.map(d=>({...d,path:[],pathIndex:0,repath:Math.random()*2,dir:'down',moving:false})));camera.x=camera.y=0;saveGame();showToast('저장 데이터를 초기화했습니다.');refreshHud(true)});
-window.addEventListener('beforeunload',saveGame);window.addEventListener('resize',()=>{resizeViewport();updateCamera(1)});
+dom.resetButton.addEventListener('click',()=>{if(state.pendingCatch)return;if(!confirm('낚시 아쿠아리움 v3.1 저장 데이터를 초기화할까요?'))return;localStorage.removeItem(CONFIG.saveKey);normalizeState(defaultState());npcs.splice(0,npcs.length,...npcDefs.map(d=>({...d,path:[],pathIndex:0,repath:Math.random()*2,dir:'down',moving:false})));camera.x=camera.y=0;saveGame();showToast('저장 데이터를 초기화했습니다.');refreshHud(true)});
+window.addEventListener('beforeunload',event=>{
+  if(!saveGame()&&state.pendingCatch){event.preventDefault();event.returnValue='';}
+});window.addEventListener('resize',()=>{resizeViewport();updateCamera(1)});
 
 window.FishingAquariumDebug=Object.freeze({canStand:(x,y)=>isPositionFree(x,y,11),camera:()=>({...camera}),player:()=>({...state.player}),fishingSnapshot:()=>FISHING.snapshot(fishing),saveStatus:()=>lastLoadReport?{source:lastLoadReport.source,recovered:lastLoadReport.recovered,migrated:lastLoadReport.migrated,issues:[...lastLoadReport.issues]}:null,viewport:()=>({width:VIEW.w,height:VIEW.h,scene:state.scene}),npcCanvasPosition:id=>{const npc=npcs.find(candidate=>candidate.id===id);if(!npc)return null;const point=w2s(npc.x,npc.y);const bounds=canvas.getBoundingClientRect();return{x:point.x*bounds.width/canvas.width,y:point.y*bounds.height/canvas.height}}});
 const terrainColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
@@ -793,6 +898,6 @@ if(mapMode==='catalog')window.FishingAquariumMapCatalog={
   }
 };
 if(mapMode==='catalog')return;
-loadGame();resizeViewport();refreshHud(true);showToast(lastLoadReport?.recovered?'저장 데이터를 복구했습니다. 자세한 내용은 개발자 콘솔을 확인하세요.':'연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용',lastLoadReport?.recovered?4:2.2);canvas.focus({preventScroll:true});
+loadGame();resizeViewport();refreshHud(true);showToast(lastLoadReport?.recovered?'저장 데이터를 복구했습니다. 자세한 내용은 개발자 콘솔을 확인하세요.':'연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용',lastLoadReport?.recovered?4:2.2);if(state.pendingCatch)inventoryUI.open('pendingCatch');else canvas.focus({preventScroll:true});
 let last=performance.now(),acc=0;function frame(now){const delta=Math.min(CONFIG.maxFrameDelta,Math.max(0,(now-last)/1000));last=now;acc+=delta;let steps=0;while(acc>=CONFIG.fixedStep&&steps<10){fixedUpdate(CONFIG.fixedStep);acc-=CONFIG.fixedStep;steps++}if(steps>=10)acc=0;render();requestAnimationFrame(frame)}requestAnimationFrame(frame);
 })();
