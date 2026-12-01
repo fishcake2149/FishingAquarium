@@ -112,6 +112,14 @@ const fishingDebug=new URLSearchParams(location.search).get('debugFishing')==='1
 
 const shell=document.getElementById('gameShell');
 const canvas=document.getElementById('worldCanvas');
+const weatherLighting=window.FishingAquariumWeatherLighting;
+const weatherOptions=new URLSearchParams(location.search);
+const developerWorld=weatherOptions.get('developer')==='1'?
+  window.FishingAquariumDeveloperWorld.mount(document.getElementById('developerTools')):null;
+const gradeWeather=weatherOptions.get('worldLighting')!=='0';
+const weatherTransition=weatherLighting.createTransition();
+let weatherGrade=null, paintedGrade=null, paintedDarkness=null, weatherTint=null;
+const visualWeather=()=>developerWorld?.activeWeather(state.weather)??state.weather;
 const ctx=canvas.getContext('2d');
 const fishingCanvas=document.getElementById('fishingCanvas');
 const fctx=fishingCanvas.getContext('2d');
@@ -721,8 +729,31 @@ function refreshHud(force=false){
 function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text='좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(rectContains(managerRoom,state.player.x,state.player.y,30))text='관리자실 · 장부를 좌클릭';else if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){const markup=`<b>●</b> ${text}`;if(dom.interactionHint.innerHTML!==markup)dom.interactionHint.innerHTML=markup;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
 
 // --- Rendering ---------------------------------------------------------------
-function lighting(){const h=gameHour();let dark=0,tint=null,shadowLen=7;if(h>=7&&h<16){shadowLen=8}else if(h>=16&&h<20){const t=(h-16)/4;dark=.03+t*.18;tint=`rgba(224,126,70,${.04+t*.12})`;shadowLen=8+18*t}else if(h>=4&&h<7){const t=(h-4)/3;dark=.32*(1-t);tint=`rgba(88,108,151,${.13*(1-t)})`;shadowLen=25-17*t}else{dark=.47;tint='rgba(32,52,96,.22)';shadowLen=5}if(state.weather==='cloudy')dark+=.06;if(state.weather==='rain')dark+=.11;return{dark:clamp(dark,0,.62),tint,shadowLen}}
-const shadowAlpha=()=>(state.weather==='sunny'?.24:state.weather==='cloudy'?.12:.07)*(1-lighting().dark*.55);
+function lighting(){const h=gameHour();let dark=0,tint=null,shadowLen=7;if(h>=7&&h<16){shadowLen=8}else if(h>=16&&h<20){const t=(h-16)/4;dark=.03+t*.18;tint=`rgba(224,126,70,${.04+t*.12})`;shadowLen=8+18*t}else if(h>=4&&h<7){const t=(h-4)/3;dark=.32*(1-t);tint=`rgba(88,108,151,${.13*(1-t)})`;shadowLen=25-17*t}else{dark=.47;tint='rgba(32,52,96,.22)';shadowLen=5}return{dark:clamp(dark,0,.62),tint,shadowLen}}
+const shadowAlpha=()=>(weatherGrade?.shadow??.24)*(1-lighting().dark*.55);
+function updateWeatherLighting(now){
+  if(!gradeWeather||state.scene!=='village'){
+    if(weatherGrade){
+      weatherTransition.clear();
+      weatherGrade=paintedGrade=weatherTint=null;
+      canvas.style.filter='';
+    }
+    return;
+  }
+  const weather=visualWeather();
+  const profile=developerWorld?.profile(weather)??weatherLighting.DEFAULTS[weather];
+  weatherGrade=weatherTransition.update(profile,now);
+  const darkness=Math.round(lighting().dark*100)/100;
+  // The transition reuses its working object. Recompute during the blend,
+  // and after that only when the preset or time-of-day step has changed.
+  if(weatherGrade===profile&&paintedGrade===profile&&paintedDarkness===darkness)return;
+  paintedGrade=weatherGrade;
+  paintedDarkness=darkness;
+  const filter=weatherLighting.filter(weatherGrade,darkness);
+  if(canvas.style.filter!==filter)canvas.style.filter=filter;
+  weatherTint=weatherLighting.tint(weatherGrade,darkness);
+}
+
 
 function traceTilePoly(points,ox=0,oy=0){ctx.beginPath();points.forEach(([x,y],i)=>{const sx=x*TILE-camera.x+ox,sy=y*TILE-camera.y+oy;i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)});ctx.closePath()}
 function drawLandMass(poly,top,cliff='#4e6749',depth=20){traceTilePoly(poly,0,depth);ctx.fillStyle=cliff;ctx.fill();traceTilePoly(poly);ctx.fillStyle=top;ctx.fill();ctx.strokeStyle='rgba(49,72,48,.6)';ctx.lineWidth=3;ctx.stroke()}
@@ -960,9 +991,9 @@ function drawShop(){ctx.fillStyle='#6b5139';ctx.fillRect(0,0,VIEW.w,VIEW.h);cons
 function drawBuildGhost(){if(!buildState.active)return;const d=BUILD_DEFS[buildState.type],swap=buildState.rot%2===1,rc=rect(buildState.tx*TILE,buildState.ty*TILE,(swap?d.th:d.tw)*TILE,(swap?d.tw:d.th)*TILE),s=w2s(rc.x,rc.y);ctx.save();ctx.globalAlpha=.55;ctx.fillStyle=buildState.valid?'#9fe0b3':'#e28d82';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#fff6d5';for(let x=0;x<=rc.w;x+=TILE){ctx.beginPath();ctx.moveTo(s.x+x,s.y);ctx.lineTo(s.x+x,s.y+rc.h);ctx.stroke()}for(let y=0;y<=rc.h;y+=TILE){ctx.beginPath();ctx.moveTo(s.x,s.y+y);ctx.lineTo(s.x+rc.w,s.y+y);ctx.stroke()}ctx.restore()}
 function drawLighting(){const L=lighting();if(L.tint){ctx.fillStyle=L.tint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}if(L.dark>0){ctx.fillStyle=`rgba(13,24,43,${L.dark})`;ctx.fillRect(0,0,VIEW.w,VIEW.h)}if(state.scene==='village'&&isNight()){for(const b of buildings){const r=tileRect(b),s=w2s(r.x+r.w*.5,r.y+r.h*.6);if(s.x<-120||s.x>VIEW.w+120)continue;const g=ctx.createRadialGradient(s.x,s.y,2,s.x,s.y,85);g.addColorStop(0,'rgba(255,215,120,.21)');g.addColorStop(1,'rgba(255,215,120,0)');ctx.fillStyle=g;ctx.fillRect(s.x-90,s.y-90,180,180)}}}
 const rain=Array.from({length:130},()=>({x:Math.random()*1600,y:Math.random()*900,s:300+Math.random()*260,l:6+Math.random()*9}));
-const showsRain=()=>state.scene==='village'&&state.weather==='rain';
+const showsRain=()=>state.scene==='village'&&visualWeather()==='rain';
 function updateRain(dt){if(!showsRain())return;for(const r of rain){r.y+=r.s*dt;r.x-=r.s*.22*dt;if(r.y>VIEW.h+20||r.x<-20){r.y=-20;r.x=Math.random()*VIEW.w+80}}}
-function drawWeather(){if(showsRain()){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}else if(state.weather==='cloudy'){ctx.fillStyle='rgba(210,218,206,.05)';ctx.fillRect(0,0,VIEW.w,VIEW.h)}}
+function drawWeather(){if(showsRain()){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}}
 function drawFishingOverlay(){
   if(!fishing)return;
   const {width,height}=fishingCanvas,cx=width/2,cy=height/2;
@@ -1035,7 +1066,7 @@ function drawCollisionDebug(){
   }
   ctx.restore();
 }
-function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();drawWeather();if(collisionDebug)drawCollisionDebug();drawFishingOverlay()}
+function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();if(weatherTint){ctx.fillStyle=weatherTint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}drawWeather();if(collisionDebug)drawCollisionDebug();drawFishingOverlay()}
 
 function resizeViewport(){const r=shell.getBoundingClientRect(),aspect=clamp(r.width/Math.max(1,r.height),CONFIG.minAspect,CONFIG.maxAspect);VIEW.h=state.scene==='home'?Math.max(activeHome.room.height+112,Math.ceil((activeHome.room.width+64)/aspect)):CONFIG.baseH;VIEW.w=Math.round(VIEW.h*aspect);canvas.width=VIEW.w;canvas.height=VIEW.h;ctx.imageSmoothingEnabled=false}
 function updateCamera(dt){
@@ -1050,8 +1081,8 @@ function updateCamera(dt){
 function fixedUpdate(dt){if(!fishing&&!ui.modal){advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
 
 function keyCode(e){if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))return e.code;const k=String(e.key||'').toLowerCase();return k==='w'?'KeyW':k==='a'?'KeyA':k==='s'?'KeyS':k==='d'?'KeyD':null}
-document.addEventListener('keydown',e=>{const c=keyCode(e);if(c){if(ui.modal)return;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
-document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);e.preventDefault()}},true);
+document.addEventListener('keydown',e=>{if(developerWorld?.isEditing(e.target))return;const c=keyCode(e);if(c){if(ui.modal)return;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
+document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);if(!developerWorld?.isEditing(e.target))e.preventDefault()}},true);
 window.addEventListener('blur',()=>{input.keys.clear();input.pointerDown=false});
 canvas.tabIndex=0;
 canvas.addEventListener('pointermove',e=>{pointerWorld(e);updateTankTooltip()});
@@ -1256,6 +1287,7 @@ function frame(now){
   if(steps>=10)acc=0;
   const drawing=performanceHud?performance.now():0;
   if(performanceHud)drawnObjects=0;
+  updateWeatherLighting(now);
   render();
   if(performanceHud)showPerformance(now,interval,drawing-start,performance.now()-drawing);
   requestAnimationFrame(frame);

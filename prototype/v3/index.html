@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#132425" />
   <title>낚시 아쿠아리움 · 연못 마을</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=stage802" />
+  <link rel="stylesheet" href="./styles.css?v=stage803" />
 </head>
 <body>
   <main id="app">
@@ -94,6 +94,26 @@
       </div>
 
       <div id="sceneFade" class="scene-fade"></div>
+      <details id="developerTools" class="developer-tools" hidden>
+        <summary>개발자 도구</summary>
+        <section aria-labelledby="developerWorldHeading">
+          <h2 id="developerWorldHeading">월드 <span>날씨 색감</span></h2>
+          <label class="developer-weather-choice">날씨
+            <select id="developerWeather">
+              <option value="sunny">맑음</option>
+              <option value="cloudy">흐림</option>
+              <option value="rain">비</option>
+            </select>
+          </label>
+          <label class="developer-weather-preview"><input type="checkbox" id="developerWeatherPreview"> 선택한 날씨 미리보기</label>
+          <div class="developer-weather-fields"></div>
+          <div class="developer-weather-actions">
+            <button type="button" id="saveDeveloperWeather">프리셋 저장</button>
+            <button type="button" id="resetDeveloperWeather">기본값 복원</button>
+          </div>
+          <p role="status">마을에서 미리 볼 수 있습니다.</p>
+        </section>
+      </details>
     </section>
     <p class="controls">WASD 이동 · 좌클릭 상호작용/낚시 · ESC 닫기</p>
   </main>
@@ -118,6 +138,8 @@
   <script src="./modules/terrain-traversal.js?v=stage74"></script>
   <script src="./modules/terrain-art.js?v=stage74"></script>
   <script src="./modules/map-collision.js?v=stage801"></script><script src="./modules/map-layout.js?v=stage802"></script>
-  <script src="./game-v31-source.js?v=stage802"></script>
+  <script src="./modules/weather-lighting.js?v=stage803"></script>
+  <script src="./modules/developer-world.js?v=stage803"></script>
+  <script src="./game-v31-source.js?v=stage803"></script>
 </body>
 </html>
