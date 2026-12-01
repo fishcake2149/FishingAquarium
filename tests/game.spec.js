@@ -340,10 +340,16 @@ test('마을에서 상점에 들어가 계산대를 이용한다', async ({ page
   await expect(page.locator('#interactionHint')).toContainText('계산대');
   await page.locator('#worldCanvas').click({position:{x:544,y:256}});
   await expect(page.locator('#modalContent')).toContainText('마르코의 연못 상점');
-  await page.locator('[data-action="buy"][data-id="wide"]').click();
-  await page.locator('[data-action="buy"][data-id="wideBait"]').click();
-  await page.locator('[data-action="shopTab"][data-id="sell"]').click();
-  await page.locator('[data-action="sell"][data-id="minnow"]').click();
+  const shop=page.locator('.shop-workspace');
+  await expect(shop.getByRole('region',{name:'인벤토리 슬롯'})).toBeVisible();
+  for(const id of ['wide','wideBait']){
+    await shop.locator(`[data-shop="product"][data-id="${id}"]`).click();
+    await shop.locator('[data-shop="buy"]').click();
+  }
+  await shop.locator('[data-shop="tab"][data-mode="sell"]').click();
+  await shop.locator('[data-shop="selectSale"][data-index="0"]').click();
+  await shop.locator('[data-shop="reviewSale"]').click();
+  await shop.locator('[data-shop="confirm"]').click();
   const saved=await readSave(page);
   expect(saved.money).toBe(257);
   expect(saved.inventory.slots).toEqual(expect.arrayContaining([
@@ -1339,6 +1345,9 @@ for(const action of ['discard','release']){
     await trackFishingState(page);
     const dialog=page.locator('#modalContent');
     await expect(dialog).toContainText('포획 보류');
+    await page.locator('[data-panel="equipment"]').evaluate(button=>button.click());
+    await expect(dialog).toContainText('포획 보류');
+    await expect(page.locator('.shop-workspace')).toHaveCount(0);
     const held=await readSave(page);
     expect(held.pendingCatch.id).toBe('minnow');
     expect(held.stats.caught).toBe(0);
@@ -1382,3 +1391,125 @@ for(const action of ['discard','release']){
     expect(saved.story.stage).toBe(kept?2:1);
   });
 }
+
+async function openStockedShop(page,slots){
+  await page.addInitScript(({key,slots})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,scene:'shop',player:{x:544,y:320,dir:'up'},money:500,
+      inventory:{capacity:slots.length,slots},aquarium:{displayed:{minnow:4}}
+    }));
+  },{key:SAVE_KEY,slots});
+  await page.goto('/prototype/v3/');
+  await page.locator('#worldCanvas').click({position:{x:544,y:256}});
+  const shop=page.locator('.shop-workspace');
+  await expect(shop).toBeVisible();
+  return shop;
+}
+const shopStack=(kind,id,q=1,locked=false)=>({kind,id,q,locked});
+
+test('상점 검색·필터·정렬, 낚싯대 비교와 수량 구매가 수동 가방 위치를 유지한다',async({page},testInfo)=>{
+  const shop=await openStockedShop(page,[null,shopStack('fish','minnow',2),null,null,shopStack('item','wideBait',2),null,null,null,null]);
+  const action=name=>shop.locator(`[data-shop="${name}"]`);
+  const wide=action('product').filter({hasText:'선택'}).and(shop.locator('[data-id="wide"]'));
+  await page.screenshot({path:testInfo.outputPath('shop-overview.png')});
+  const search=shop.getByLabel('이름 검색');
+  await search.pressSequentially('wideWasd');
+  await expect(search).toHaveValue('wideWasd');
+  await expect(shop).toContainText('표시할 항목이 없습니다.');
+  await search.fill('낚싯대');
+  await expect(action('product')).toHaveCount(1);
+  await wide.click();
+  await expect(shop.locator('.shop-compare')).toContainText('기본 낚싯대 100%');
+  await expect(shop.locator('.shop-compare')).toContainText('와이드 낚싯대 150%');
+  await page.screenshot({path:testInfo.outputPath('rod-comparison.png')});
+  await action('buy').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await readSave(page)).money).toBe(250);
+  await expect(shop.locator('[data-position="0"]')).toContainText('NEW');
+  expect((await readSave(page)).equipment.rod).toBe('basic');
+  await shop.locator('[data-position="0"]').dragTo(shop.locator('[data-position="rod"]'));
+  expect((await readSave(page)).equipment.rod).toBe('wide');
+  await search.fill('');
+  await shop.getByLabel('분류').selectOption('bait');
+  await shop.getByLabel('정렬').selectOption('name');
+  await expect(action('product')).toHaveCount(2);
+  const koreanOrder=['와이드 미끼','호기심 미끼'].sort((a,b)=>a.localeCompare(b,'ko'));
+  await expect(shop.locator('.shop-product strong')).toHaveText(koreanOrder);
+  await action('product').and(shop.locator('[data-id="wideBait"]')).click();
+  await shop.getByLabel('구매 수량').fill('3');
+  await expect(shop).toContainText('구매 후 241G');
+  await page.screenshot({path:testInfo.outputPath('shop-purchase.png')});
+  const buy=action('buy');
+  await buy.evaluate(button=>{button.click();button.click();});
+  await expect(shop.locator('.shop-gold')).toHaveText('보유 골드 241G');
+  await page.reload();
+  await page.locator('#worldCanvas').click({position:{x:544,y:256}});
+  await expect(shop.locator('[data-position="4"]')).toContainText('NEW');
+  expect((await readSave(page)).inventory.slots[1].id).toBe('minnow');
+  expect((await readSave(page)).inventory.slots[4].q).toBe(5);
+  await shop.locator('[data-position="4"]').click();
+  await shop.getByRole('button',{name:'NEW 확인'}).click();
+  await expect(shop.locator('[data-position="4"]')).not.toContainText('NEW');
+  await page.reload();
+  expect((await readSave(page)).shopNew).toEqual(['wide']);
+});
+
+test('가방 만석 구매 거절, 판매 확인 취소와 일괄 판매가 잠긴 슬롯을 보존한다',async({page},testInfo)=>{
+  const shop=await openStockedShop(page,[shopStack('fish','minnow',2,true),shopStack('fish','minnow',3),
+    shopStack('fish','carp',2),shopStack('item','wideBait',1)]);
+  const action=name=>shop.locator(`[data-shop="${name}"]`);
+  await shop.locator('[data-shop="product"][data-id="wide"]').click();
+  await expect(shop).toContainText('가방 만석');
+  await expect(action('buy')).toBeDisabled();
+  await shop.locator('[data-position="1"]').click();
+  await shop.locator('[data-bag-action="offerSale"]').click();
+  await expect(action('selectSale').and(shop.locator('[data-index="0"]'))).toBeDisabled();
+  await expect(action('selectSale').and(shop.locator('[data-index="3"]'))).toBeDisabled();
+  await expect(shop.locator('[data-bag-action="offerSale"]')).toBeEnabled();
+  await page.screenshot({path:testInfo.outputPath('shop-sale.png')});
+  await action('reviewSale').click();
+  await expect(shop.locator('dialog')).toContainText('10G');
+  await page.keyboard.press('Escape');
+  await expect(shop.locator('dialog')).toBeHidden();
+  await expect(shop.locator('.shop-gold')).toHaveText('보유 골드 500G');
+  await action('selectSale').and(shop.locator('[data-index="2"]')).click();
+  await shop.getByLabel('슬롯 3 판매 수량').fill('2');
+  await action('reviewSale').click();
+  await expect(shop.locator('dialog')).toContainText('60G');
+  await action('cancel').click();
+  await action('reviewAll').click();
+  const confirmation=shop.locator('dialog');
+  await expect(confirmation).toContainText('80G');
+  await expect(confirmation).not.toContainText('슬롯 1');
+  await page.screenshot({path:testInfo.outputPath('shop-bulk-sale.png')});
+  await action('confirm').evaluate(button=>{button.click();button.click();});
+  await expect(shop.locator('.shop-gold')).toHaveText('보유 골드 580G');
+  await page.reload();
+  const saved=await readSave(page);
+  expect(saved.money).toBe(580);
+  expect(saved.inventory.fish).toEqual({minnow:2});
+  expect(saved.inventory.items.wideBait).toBe(1);
+  expect(saved.aquarium.displayed).toEqual({minnow:4});
+  expect(saved.equipment.rod).toBe('basic');
+});
+
+test('작은 창에서 상점에 접근하고 저장 오류가 나면 구매를 되돌린다',async({page})=>{
+  const shop=await openStockedShop(page,[null,null,null,null,null,null,null,null,null]);
+  await page.setViewportSize({width:760,height:480});
+  const product=shop.locator('[data-shop="product"][data-id="iceBomb"]');
+  await product.click();
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name===key)throw new DOMException('Test quota','QuotaExceededError');
+      return write.call(this,name,value);
+    };
+  },SAVE_KEY);
+  await shop.locator('[data-shop="buy"]').click();
+  await expect(shop.locator('.shop-message')).toContainText('저장에 실패');
+  await expect(shop.locator('.shop-gold')).toHaveText('보유 골드 500G');
+  await expect(shop.locator('[data-position="0"]')).toHaveAccessibleName(/비어 있음/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#modalLayer')).toBeHidden();
+});

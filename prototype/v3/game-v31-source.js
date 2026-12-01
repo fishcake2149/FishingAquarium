@@ -123,7 +123,7 @@ const VIEW={w:1280,h:720},input={keys:new Set(),pointerDown:false,sx:0,sy:0,wx:0
 const RENDERER=window.FishingAquariumRendering.createCanvasRenderer({ctx,camera});
 const w2s=RENDERER.worldToScreen,pixelText=RENDERER.pixelText,drawTinyFish=RENDERER.drawTinyFish;
 const visible=(rc,p=120)=>RENDERER.visible(rc,VIEW,p);
-let ui={modal:null,toast:0,lastHud:-1,shopTab:'buy'},cast={mode:'idle',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0},fishing=null,buildState={active:false,type:null,rot:0,tx:0,ty:0,valid:false},saveClock=0,visitorClock=3,uidCounter=1;
+let ui={modal:null,toast:0,lastHud:-1},cast={mode:'idle',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0},fishing=null,buildState={active:false,type:null,rot:0,tx:0,ty:0,valid:false},saveClock=0,visitorClock=3,uidCounter=1;
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -143,7 +143,7 @@ function facingVec(){return state.player.dir==='up'?{x:0,y:-1}:state.player.dir=
 const tileRect=o=>rect(o.tx*TILE,o.ty*TILE,o.tw*TILE,o.th*TILE);
 function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 
-function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},pendingCatch:null,inventory:{capacity:9,slots:Array(9).fill(null),fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
+function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},pendingCatch:null,shopNew:[],inventory:{capacity:9,slots:Array(9).fill(null),fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
 let state=defaultState();
 const bagCatalog={fish:SPECIES,item:ITEMS,rod:RODS,bobber:BOBBERS};
 const BAG=window.FishingAquariumInventory.createInventory({species:SPECIES,items:ITEMS,rods:RODS,bobbers:BOBBERS});
@@ -471,11 +471,13 @@ function rotatePlacement(){if(!buildState.active)return;const d=BUILD_DEFS[build
 function showToast(text,d=2.2){dom.toast.textContent=text;dom.toast.classList.remove('hidden');ui.toast=d}
 function updateToast(dt){if(ui.toast>0){ui.toast-=dt;if(ui.toast<=0)dom.toast.classList.add('hidden')}}
 function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
-function closeModal(save=true){if(state.pendingCatch)return;ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
+function closeModal(save=true){if(state.pendingCatch)return;if(ui.modal==='shop'&&shopUI.cancel())return;ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
 function showDialogue(name,text,emoji='🙂'){openModal('dialogue',`<div class="dialogue-portrait">${emoji}</div><div class="dialogue-name">${escapeHtml(name)}</div><div class="dialogue-text">${escapeHtml(text)}</div>`)}
 const inventoryUI=window.FishingAquariumInventoryUI.createInventoryUI({
   container:dom.modalContent,getState:()=>state,show:openModal,
-  change:changeBag,resolve:resolvePendingCatch,catalog:bagCatalog,iconPath:inventoryIcon,escape:escapeHtml
+  change:changeBag,resolve:resolvePendingCatch,catalog:bagCatalog,iconPath:inventoryIcon,escape:escapeHtml,
+  showShop:(kind,html)=>shopUI.present(kind,html),
+  offerSale:index=>shopUI.pickFromBag(index),isSellable:entry=>SHOP.eligible(entry)
 });
 function openBag(kind){
   if(state.pendingCatch)return;
@@ -502,6 +504,9 @@ function changeBag(action,from,to){
   }else if(action==='lock'){
     const entry=state.inventory.slots[from];
     if(entry){entry.locked=!entry.locked;BAG.sync(state);applied=true;}
+  }else if(action==='seen'){
+    const id=Number.isInteger(from)?state.inventory.slots[from]?.id:state.equipment[from];
+    if(id){state.shopNew=state.shopNew.filter(item=>item!==id);applied=true;}
   }else if(action==='bait'){
     const choices=[null,...['wideBait','curiosityBait'].filter(id=>BAG.count(state,'item',id,true))];
     state.equipment.bait=choices[(choices.indexOf(state.equipment.bait)+1)%choices.length];
@@ -509,6 +514,7 @@ function changeBag(action,from,to){
   }
   if(!applied)return '슬롯을 선택하세요.';
   if(!saveGame()){state=before;return '저장에 실패했습니다. 가방 변경을 되돌렸습니다.';}
+  if(ui.modal==='shop')shopUI.invalidateSelection();
   refreshHud(true);
   return '';
 }
@@ -547,11 +553,26 @@ function openManager(){openModal('manager',`<h2 class="panel-title">📒 관리�
 function tankPanelHtml(title,fishMap,capacity,kind,uid=''){const displayed=Object.entries(fishMap).filter(([,q])=>q>0).map(([id,q])=>`<div class="panel-card"><b>${SPECIES[id].icon} ${SPECIES[id].name} ×${q}</b><button data-action="tankRemove" data-id="${id}" data-kind="${kind}" data-uid="${uid}">1마리 꺼내기</button></div>`).join(''),available=Object.entries(state.inventory.fish).filter(([,q])=>q>0).map(([id,q])=>`<div class="panel-card"><b>${SPECIES[id].icon} ${SPECIES[id].name} ×${q}</b><button data-action="tankAdd" data-id="${id}" data-kind="${kind}" data-uid="${uid}" ${displayedTotal(fishMap)>=capacity?'disabled':''}>1마리 전시</button></div>`).join('');return`<h2 class="panel-title">🐠 ${title} · ${displayedTotal(fishMap)}/${capacity}</h2><div class="panel-grid">${displayed||'<div class="panel-card">아직 비어 있습니다.</div>'}</div><h3>가방에서 넣기</h3><div class="panel-grid">${available||'<div class="panel-card">전시할 생물이 없습니다.</div>'}</div>`}
 function openMainTank(){if(!state.story.firstTankRepaired){showDialogue('메인 수조','여과 장치가 멈춰 있다. 브루노에게 먼저 보여주는 게 좋겠다.','🛠');return}openModal('mainTank',tankPanelHtml('메인 수조',state.aquarium.displayed,state.aquarium.mainTankCapacity,'main'))}
 function openPlacedTank(uid){const p=state.placed.find(x=>x.uid===uid);if(!p)return;openModal('placedTank',tankPanelHtml(BUILD_DEFS[p.type].name,p.fish||{},BUILD_DEFS[p.type].capacity,'placed',uid))}
-function openShop(){ui.shopTab='buy';renderShop()}
-function renderShop(){const buy=[{kind:'rod',id:'wide',name:RODS.wide.name,price:RODS.wide.buy,desc:RODS.wide.description,owned:state.equipment.ownedRods.wide},{kind:'item',id:'wideBait',name:ITEMS.wideBait.name,price:ITEMS.wideBait.price,desc:ITEMS.wideBait.description},{kind:'item',id:'curiosityBait',name:ITEMS.curiosityBait.name,price:ITEMS.curiosityBait.price,desc:ITEMS.curiosityBait.description},{kind:'item',id:'iceBomb',name:ITEMS.iceBomb.name,price:ITEMS.iceBomb.price,desc:ITEMS.iceBomb.description}].map(i=>`<div class="panel-card"><b>${i.name}</b>${i.desc}<br><strong>${i.price}G</strong><button data-action="buy" data-kind="${i.kind}" data-id="${i.id}" ${i.owned?'disabled':''}>${i.owned?'보유 중':'구매'}</button></div>`).join(''),sell=Object.entries(state.inventory.fish).filter(([,q])=>q>0).map(([id,q])=>`<div class="panel-card"><b>${SPECIES[id].icon} ${SPECIES[id].name} ×${q}</b>1마리 ${SPECIES[id].price}G<button data-action="sell" data-id="${id}">1마리 판매</button></div>`).join('');openModal('shop',`<h2 class="panel-title">🏪 마르코의 연못 상점 · ${state.money}G</h2><div class="panel-sub">“어서 와. 연못에서 쓸 만한 것들만 골라놨어.”</div><div class="shop-tabs"><button data-action="shopTab" data-id="buy" class="${ui.shopTab==='buy'?'active':''}">물품 구매</button><button data-action="shopTab" data-id="sell" class="${ui.shopTab==='sell'?'active':''}">생물 판매</button></div><div class="panel-grid">${ui.shopTab==='buy'?buy:(sell||'<div class="panel-card">판매할 생물이 없습니다.</div>')}</div>`)}
+const SHOP=window.FishingAquariumShop.createShop({species:SPECIES,items:ITEMS,rods:RODS,bag:BAG});
+const shopUI=window.FishingAquariumShopUI.createShopUI({
+  container:dom.modalContent,getState:()=>state,show:openModal,shop:SHOP,catalog:bagCatalog,iconPath:inventoryIcon,
+  escape:escapeHtml,commit:commitTrade,refreshBag:()=>inventoryUI.refresh()
+});
+function openShop(){
+  if(state.pendingCatch||state.scene!=='shop'||ui.modal||fishing||cast.mode!=='idle')return;
+  shopUI.reset();inventoryUI.open('shop');
+}
+function commitTrade(order){
+  if(state.scene!=='shop'||ui.modal!=='shop'||state.pendingCatch||fishing||cast.mode!=='idle'){
+    return {error:'상점에서만 거래할 수 있습니다.'};
+  }
+  const result=SHOP.transact(state,order,next=>SAVE_SYSTEM.save(next).ok);
+  if(result.state){state=result.state;refreshHud(true);}
+  return result;
+}
 function openSettlement(s){openModal('settlement',`<h2 class="panel-title">🌅 ${s.day}일 영업 정산</h2><div class="panel-card">방문객 ${s.visitors}명<br>입장료 수익 ${s.revenue}G<br>평균 만족도 ${s.avgSatisfaction}%<hr><b>순수익 ${s.net}G</b></div>`)}
 function bindModalActions(){dom.modalContent.querySelectorAll('[data-action]').forEach(btn=>btn.addEventListener('click',()=>handleModalAction(btn.dataset.action,btn.dataset.id,btn.dataset.kind,btn.dataset.uid)))}
-function handleModalAction(action,id,kind,uid){if(action==='ticketMinus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice-1,0,50);openManager();return}if(action==='ticketPlus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice+1,0,50);openManager();return}if(action==='sleep6'){closeModal();skipToHour(6);return}if(action==='skipNoon'){closeModal();skipToHour(12);return}if(action==='shopTab'){ui.shopTab=id;renderShop();return}if(action==='buy'){const item=bagCatalog[kind][id],price=kind==='rod'?item.buy:item.price;if(state.money<price)showToast('골드가 부족합니다.');else if(!BAG.add(state,kind,id))showToast('가방 슬롯 또는 보유 한도가 부족합니다.');else{state.money-=price;showToast(`${item.name} 구매`)}renderShop();saveGame();return}if(action==='sell'){const s=SPECIES[id];if(removeFish(id,1)){state.money+=s.price;showToast(`${s.name} 판매 +${s.price}G`)}renderShop();saveGame();return}if(action==='tankAdd'||action==='tankRemove'){let map,cap;if(kind==='main'){map=state.aquarium.displayed;cap=state.aquarium.mainTankCapacity}else{const p=state.placed.find(x=>x.uid===uid);if(!p)return;map=p.fish||(p.fish={});cap=BUILD_DEFS[p.type].capacity}if(action==='tankAdd'){if(displayedTotal(map)<cap&&removeFish(id,1)){map[id]=(map[id]||0)+1;if(state.story.firstTankRepaired&&!state.aquarium.isOpen){state.aquarium.isOpen=true;state.story.localReopening=true;state.story.stage=Math.max(state.story.stage,3);showToast('작은 재개장! 마을 주민들이 찾아오기 시작합니다.')}}}else if((map[id]||0)>0&&bagSpaceFor('fish',id)){map[id]--;if(map[id]<=0)delete map[id];addFish(id,1)}if(kind==='main')openMainTank();else openPlacedTank(uid);saveGame();return}if(action==='place'){startPlacement(id);return}}
+function handleModalAction(action,id,kind,uid){if(action==='ticketMinus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice-1,0,50);openManager();return}if(action==='ticketPlus'){state.aquarium.ticketPrice=clamp(state.aquarium.ticketPrice+1,0,50);openManager();return}if(action==='sleep6'){closeModal();skipToHour(6);return}if(action==='skipNoon'){closeModal();skipToHour(12);return}if(action==='tankAdd'||action==='tankRemove'){let map,cap;if(kind==='main'){map=state.aquarium.displayed;cap=state.aquarium.mainTankCapacity}else{const p=state.placed.find(x=>x.uid===uid);if(!p)return;map=p.fish||(p.fish={});cap=BUILD_DEFS[p.type].capacity}if(action==='tankAdd'){if(displayedTotal(map)<cap&&removeFish(id,1)){map[id]=(map[id]||0)+1;if(state.story.firstTankRepaired&&!state.aquarium.isOpen){state.aquarium.isOpen=true;state.story.localReopening=true;state.story.stage=Math.max(state.story.stage,3);showToast('작은 재개장! 마을 주민들이 찾아오기 시작합니다.')}}}else if((map[id]||0)>0&&bagSpaceFor('fish',id)){map[id]--;if(map[id]<=0)delete map[id];addFish(id,1)}if(kind==='main')openMainTank();else openPlacedTank(uid);saveGame();return}if(action==='place'){startPlacement(id);return}}
 
 // --- HUD ---------------------------------------------------------------------
 function questInfo(){if(!state.story.firstTankRepaired)return{title:'다시 물이 흐르도록',text:'브루노에게 말을 걸어 첫 수조를 확인하세요.'};if(state.story.stage<=1)return{title:'첫 번째 생명',text:'연못 물가에서 수심 색을 보고 낚시해 생물을 한 마리 잡아보세요.'};if(state.story.stage===2)return{title:'첫 번째 전시',text:'아쿠아리움 메인 수조에 잡은 생물을 한 마리 전시하세요.'};return{title:'작은 재개장',text:'낚시·전시·판매를 이어가며 아쿠아리움을 키워보세요.'}}
@@ -767,7 +788,7 @@ function updateCamera(dt){const s=sceneSize();if(state.scene==='home'){camera.x=
 function fixedUpdate(dt){if(!fishing&&!ui.modal){advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
 
 function keyCode(e){if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))return e.code;const k=String(e.key||'').toLowerCase();return k==='w'?'KeyW':k==='a'?'KeyA':k==='s'?'KeyS':k==='d'?'KeyD':null}
-document.addEventListener('keydown',e=>{const c=keyCode(e);if(c){if(!ui.modal)input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
+document.addEventListener('keydown',e=>{const c=keyCode(e);if(c){if(ui.modal)return;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
 document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);e.preventDefault()}},true);
 window.addEventListener('blur',()=>{input.keys.clear();input.pointerDown=false});
 canvas.tabIndex=0;

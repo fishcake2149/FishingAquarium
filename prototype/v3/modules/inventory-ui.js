@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  function createInventoryUI({container,getState,show,change,resolve,catalog,iconPath,escape}){
+  function createInventoryUI({container,getState,show,change,resolve,catalog,iconPath,escape,showShop,offerSale,isSellable}){
     let selected=null,dragFrom=null,moveFrom=null,view='inventory',message='';
     const entryAt=(state,pos)=>Number.isInteger(pos)?state.inventory.slots[pos]:
       state.equipment[pos]?{kind:pos,id:state.equipment[pos],q:1}:null;
@@ -22,6 +22,7 @@
         aria-pressed="${selected===pos}" draggable="${!!entry&&!pending}" ${entry?.locked?'data-locked="true"':''}>
         <span class="bag-cell-label">${label}</span>
         ${entry?picture(entry)+'<span class="bag-name">'+escape(catalog[entry.kind][entry.id].name)+'</span><span class="bag-count">×'+entry.q+'</span>':'<span class="bag-empty">비어 있음</span>'}
+        ${entry&&getState().shopNew?.includes(entry.id)?'<span class="bag-new">NEW</span>':''}
         ${entry?.locked?'<span class="bag-lock" aria-hidden="true">🔒</span>':''}
       </button>`;
     }
@@ -31,7 +32,8 @@
       const entry=entryAt(state,selected);
       const bait=state.equipment.bait;
       const title=view==='equipment'?'낚시 장비':`가방 · ${slots.filter(Boolean).length}/${slots.length}칸`;
-      show(pending?'pendingCatch':view,`
+      const present=view==='shop'&&!pending?showShop:show;
+      present(pending?'pendingCatch':view,`
         <section class="inventory-workspace">
           <h2 class="panel-title">${pending?'포획 보류 · 가방이 가득 찼습니다':title}</h2>
           ${pending?`<p class="held-catch">${picture({kind:'fish',id:pending.id})}
@@ -56,7 +58,8 @@
               `<button type="button" data-bag-action="move" ${entry?'':'disabled'}>${moveFrom===null?'선택 슬롯 옮기기':'옮기기 취소'}</button>
               <button type="button" data-bag-action="split" ${Number.isInteger(selected)&&entry?.q>=2?'':'disabled'}>스택 반으로 나누기</button>
               <button type="button" data-bag-action="lock" ${Number.isInteger(selected)&&entry?'':'disabled'}>${entry?.locked?'잠금 해제':'잠그기'}</button>
-              <button type="button" data-bag-action="sort">종류·이름 정렬</button>`}
+              ${view==='shop'?`<button type="button" data-bag-action="offerSale" ${Number.isInteger(selected)&&isSellable(entry)?'':'disabled'}>이 슬롯 판매 선택</button>`:'<button type="button" data-bag-action="sort">종류·이름 정렬</button>'}
+              ${entry&&state.shopNew?.includes(entry.id)?'<button type="button" data-bag-action="seen">NEW 확인</button>':''}`}
           </div>
           <p class="bag-message" role="status">${escape(message|| (pending?'잠긴 아이템과 장착 장비는 버릴 수 없습니다.':'드래그하거나, 슬롯을 선택한 뒤 ‘선택 슬롯 옮기기’를 누르세요.'))}</p>
         </section>`);
@@ -96,6 +99,9 @@
         paint(selected??undefined);return;
       }
       moveFrom=null;
+      if(action==='offerSale'){
+        offerSale(selected);paint(selected??undefined);return;
+      }
       message=change(action,selected);
       paint(selected??undefined);
     });
@@ -142,7 +148,7 @@
       dragFrom=null;
       for(const tile of container.querySelectorAll('.drag-source,.drop-target,.fit-target,.drop-invalid'))tile.classList.remove('drag-source','drop-target','fit-target','drop-invalid');
     });
-    return {open};
+    return {open,refresh:paint};
   }
 
   window.FishingAquariumInventoryUI={createInventoryUI};
