@@ -85,6 +85,7 @@
       shop:{width:1088,height:768,objects:[prop('shop-rod','rod',301,148,40,69,false),prop('shop-rug','rug',460,435,136,78,false),prop('shop-plant','plant',739,420,36,47)]}
     }};
   }
+  const water=window.FishingAquariumWater;
   const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',sand:'#e7bf82',wood:'#bc844e',ceramic:'#dbb69e',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
   const terrainTextures = ['grass','dirt','stone','sand','wood','ceramic'];
@@ -157,18 +158,47 @@
     for(let ty=top;ty<bottom;ty++)for(let tx=left;tx<right;tx++)paintTexture(ctx,type,tx,ty,tx*32-cameraX,ty*32-cameraY);
     ctx.restore();
   }
-  function drawTiles(ctx,data,x=0,y=0,base,cull=true){
-    for(const [key,type] of Object.entries(data?.tiles||{})){
-      const [tx,ty]=key.split(',').map(Number), px=tx*32-x,py=ty*32-y;
-      if(cull&&(px+32<0||py+32<0||px>=ctx.canvas.width||py>=ctx.canvas.height))continue;
-      drawTerrainTile(ctx,type,tx,ty,px,py,data.tiles,base);
-      if(!waterTile(type))continue;
-      ctx.fillStyle='#b5d8ad';
-      const land=(a,b)=>!waterTile(data.tiles[a+','+b]);
-      if(land(tx,ty-1))ctx.fillRect(px,py,32,2);
-      if(land(tx,ty+1))ctx.fillRect(px,py+30,32,2);
-      if(land(tx-1,ty))ctx.fillRect(px,py,2,32);
-      if(land(tx+1,ty))ctx.fillRect(px+30,py,2,32);
+  function pondBoundaryScale(angle){
+    return 1+.075*Math.sin(angle*3+.55)+.048*Math.sin(angle*5-1.15)+
+      .032*Math.sin(angle*9+.9)+.018*Math.sin(angle*13-2.2);
+  }
+  function pondDistance(pond,x,y){
+    const nx=(x-pond.cx)/pond.rx,ny=(y-pond.cy)/pond.ry;
+    return Math.hypot(nx,ny)/pondBoundaryScale(Math.atan2(ny,nx));
+  }
+  function pondDepth(pond,x,y){
+    const distance=pondDistance(pond,x,y);
+    return distance>1?null:distance>=.72?'near':distance>=.42?'mid':'far';
+  }
+  function drawTiles(ctx,data,x=0,y=0,base,cull=true,waterTime=null,legacyPond=null){
+    if(!data?.tiles)return;
+    const entries=data.tiles;
+    const transform=ctx.getTransform();
+    const minX=cull?x:-transform.e/transform.a+x,minY=cull?y:-transform.f/transform.d+y;
+    const maxX=minX+ctx.canvas.width/(cull?1:transform.a);
+    const maxY=minY+ctx.canvas.height/(cull?1:transform.d);
+    const depthAt=(tx,ty)=>{
+      const type=entries[tx+','+ty];
+      if(type)return waterTile(type)?type:null;
+      return legacyPond?pondDepth(legacyPond,tx*32+16,ty*32+16):null;
+    };
+    const paint=(tx,ty,type)=>{
+      const px=tx*32-x,py=ty*32-y;
+      if(waterTile(type))water.drawTile(ctx,type,tx,ty,px,py,depthAt,waterTime);
+      else drawTerrainTile(ctx,type,tx,ty,px,py,entries,base);
+    };
+    if(!Number.isFinite(data.width)||!Number.isFinite(data.height)){
+      for(const [key,type] of Object.entries(entries)){
+        const [tx,ty]=key.split(',').map(Number);
+        if(tx*32+32>minX&&ty*32+32>minY&&tx*32<maxX&&ty*32<maxY)paint(tx,ty,type);
+      }
+      return;
+    }
+    for(let ty=Math.max(0,Math.floor(minY/32));ty<Math.min(Math.ceil(data.height/32),Math.ceil(maxY/32));ty++){
+      for(let tx=Math.max(0,Math.floor(minX/32));tx<Math.min(Math.ceil(data.width/32),Math.ceil(maxX/32));tx++){
+        const type=entries[tx+','+ty];
+        if(type)paint(tx,ty,type);
+      }
     }
   }
   const builtIn=/^(building|rock|tree|pine|flower|npc|fixture|spawn):[a-zA-Z0-9-]+$/;
@@ -232,5 +262,5 @@
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,drawTiles,drawFloor,tilesReady,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
 })();

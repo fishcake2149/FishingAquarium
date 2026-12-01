@@ -2,6 +2,7 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const map=window.FishingAquariumMap;
+  const water=window.FishingAquariumWater;
   const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
   const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
   const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
@@ -186,6 +187,7 @@
     ctx.imageSmoothingEnabled=false;
     const area=current(), ground=isOutside()?'grass':scene==='aquarium'&&!houseId?'ceramic':'wood';
     map.drawFloor(ctx,ground,{x:0,y:0,w:area.width,h:area.height},0,0,false);
+    let legacyPond=null;
     if(scene==='village'&&!houseId&&!current().blank){
       const terrain=baseline.terrain;
       ctx.fillStyle='#284e3a';ctx.fillRect(0,0,current().width,current().height);
@@ -198,9 +200,12 @@
         for(const key of keys){const [x,y]=key.split(',').map(Number);ctx.fillRect(x*32,y*32,32,32);}
       }
       const pond=objects().find(o=>o.id==='fixture:pond');
-      if(pond&&!current().hidePond){ctx.fillStyle='#559eac';ctx.beginPath();ctx.ellipse(pond.x+pond.w/2,pond.y+pond.h/2,pond.w/2,pond.h/2,0,0,2*Math.PI);ctx.fill();}
+      if(pond&&!current().hidePond){
+        legacyPond={cx:pond.x+pond.w/2,cy:pond.y+pond.h/2,rx:pond.w/2,ry:pond.h/2};
+        water.drawLegacy(ctx,legacyPond,0,0,null,false);
+      }
     }
-    map.drawTiles(ctx,current(),0,0,isOutside()&&current().blank?'grass':undefined,false);
+    map.drawTiles(ctx,current(),0,0,isOutside()&&current().blank?'grass':undefined,false,null,legacyPond);
     if(houseId&&!objects().some(o=>o.asset==='exit')){ctx.fillStyle='#6a4830';ctx.fillRect(current().width/2-24,current().height-48,48,24);}
     if(view.scale>=.3){
       ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
@@ -402,7 +407,7 @@
       if(index<0||next==null)return;
       e.preventDefault();tabs[next].click();tabs[next].focus();
     };
-    map.tilesReady.then(draw);
+    Promise.all([map.tilesReady,water.ready]).then(draw);
     refresh();fit();
   }
   $('catalog').addEventListener('load',init);
