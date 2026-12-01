@@ -89,3 +89,12 @@ test('새 저장의 슬롯과 명시적인 장비 해제 상태가 호환용 합
   assert.deepEqual([state.equipment.rod,state.equipment.bobber],[null,null]);
   assert.equal(state.pendingCatch,null);
 });
+
+test('NEW 식별자는 유효한 상품만 중복 없이 재저장되고 구형 저장의 기본값은 빈 목록이다',()=>{
+  const {system}=harness();
+  assert.deepEqual(system.normalize({version:31}).state.shopNew,[]);
+  const {state}=system.normalize({version:31,shopNew:['wide','iceBomb','wide','basic','unknown']});
+  assert.deepEqual(state.shopNew,['wide','iceBomb']);
+  assert.equal(system.save(state).ok,true);
+  assert.deepEqual(system.load().state.shopNew,state.shopNew);
+});

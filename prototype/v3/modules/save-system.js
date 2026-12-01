@@ -88,6 +88,7 @@
         },
         codex: {},
         pendingCatch: null,
+        shopNew: Array.isArray(s.shopNew)?[...new Set(s.shopNew.filter(id=>id==='wide'||itemIds.has(id)))]:[],
         aquarium: {
           ...d.aquarium,
           displayed: sanitizeCounts(aquarium.displayed, speciesIds, report, 'aquarium.displayed'),
