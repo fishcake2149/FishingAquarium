@@ -562,6 +562,7 @@ test('결정론적 낚시 입력에서 성공 결과가 저장된다', async ({ 
   await expect(page.locator('#fishingOverlay')).toBeHidden({ timeout: 12_000 });
   const saved = await readSave(page);
   expect(saved.stats.caught).toBe(1);
+  expect(saved.codex.minnow).toMatchObject({count:1,unread:true});
   expect(Object.values(saved.inventory.fish).reduce((sum, count) => sum + count, 0)).toBe(1);
 });
 
@@ -1391,6 +1392,7 @@ for(const action of ['discard','release']){
     expect(saved.inventory.fish.loach).toBe(2);
     expect(saved.stats.caught).toBe(kept?1:0);
     expect(saved.codex.minnow?.count||0).toBe(kept?1:0);
+    expect(saved.codex.minnow?.unread).toBe(kept?true:undefined);
     expect(saved.story.stage).toBe(kept?2:1);
   });
 }
@@ -1648,4 +1650,99 @@ test('소형 수조 저장 실패는 양쪽을 보존하고 회수한 생물은 
   expect(sold.money).toBe(10);
   expect(sold.inventory.fish).toEqual({});
   expect(sold.placed.find(item=>item.uid==='small-a').fish).toEqual({minnow:1});
+});
+
+async function openPoster(page,ids){
+  await page.addInitScript(({key,ids})=>{
+    if(localStorage.getItem(key))return;
+    const codex=Object.fromEntries(ids.map((id,index)=>[id,{
+      count:index+1,minSize:6,maxSize:19.2,firstLocation:'연못 마을',
+      ...(['minnow','goldfish'].includes(id)?{unread:true}:{})
+    }]));
+    localStorage.setItem(key,JSON.stringify({version:31,money:77,inventory:{fish:{minnow:2}},aquarium:{displayed:{carp:2}},codex}));
+  },{key:SAVE_KEY,ids});
+  await page.goto('/prototype/v3/');
+  await page.locator('[data-panel="codex"]').click();
+  return page.locator('.codex-workspace');
+}
+const posterIds=['minnow','loach','crucian','snail','waterBug','frog','carp','shrimp','divingBeetle','goldfish','salamander','softshell','snakehead','bullhead'];
+
+test('자연사 포스터 두 장에 14종 그림을 로드하고 표본과 이름이 겹치지 않는다',async({page},testInfo)=>{
+  const poster=await openPoster(page,posterIds);
+  await expect(poster).toContainText('연못 생물 도감 · 14/14');
+  const numbers=[];
+  for(const tab of [0,1]){
+    if(tab)await poster.locator('[data-codex-page="1"]').click();
+    await expect.poll(()=>poster.locator('.codex-art img').evaluateAll(images=>images.filter(img=>img.complete&&img.naturalWidth).length)).toBe(7);
+    numbers.push(...await poster.locator('[data-codex-number]').evaluateAll(tiles=>tiles.map(tile=>Number(tile.dataset.codexNumber))));
+    const overlaps=await poster.locator('[data-codex-number]').evaluateAll(tiles=>{
+      const regions=tiles.map(tile=>tile.getBoundingClientRect());
+      return regions.some((a,i)=>regions.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top));
+    });
+    expect(overlaps).toBe(false);
+    await page.screenshot({path:testInfo.outputPath(`poster-${tab+1}.png`)});
+  }
+  expect(numbers.sort((a,b)=>a-b)).toEqual(Array.from({length:14},(_,i)=>i+1));
+});
+
+test('미발견 정보 보호, 툴팁, 상세, 개별 NEW 저장과 작은 도감 창',async({page},testInfo)=>{
+  const poster=await openPoster(page,['minnow','crucian','frog','shrimp','carp','goldfish','softshell','snakehead']);
+  const tooltip=page.locator('#codex-tooltip');
+  const unknown=poster.locator('[data-codex-number="2"]');
+  const minnow=poster.locator('[data-codex-number="1"]');
+  await expect(poster).toContainText('8/14');
+  await expect(minnow).toContainText('NEW');
+  await expect(unknown).toHaveAccessibleName(/미발견 \?\?\?/);
+  expect(await unknown.evaluate(node=>node.outerHTML)).not.toMatch(/loach|미꾸라지|일반|날씨|포획/);
+  await expect(unknown.locator('img')).toHaveCSS('filter',/brightness\(0\)/);
+  await unknown.hover();
+  await expect(tooltip).toBeHidden();
+  await unknown.click({force:true});
+  await expect(poster.locator('.codex-detail')).toHaveCount(0);
+  await page.mouse.move(0,0);
+  await page.evaluate(()=>Promise.all([...document.querySelectorAll('.codex-art img')].map(img=>img.decode())));
+  await page.screenshot({path:testInfo.outputPath('poster-mixed-new.png')});
+  await minnow.hover();
+  await expect(tooltip).toContainText('최대 크기 · 19.2cm');
+  await page.screenshot({path:testInfo.outputPath('poster-tooltip.png')});
+  await minnow.focus();
+  await page.keyboard.press('Enter');
+  await expect(poster.getByRole('region',{name:'생물 상세 정보'})).toContainText('첫 발견 장소');
+  await expect(minnow).not.toContainText('NEW');
+  await page.screenshot({path:testInfo.outputPath('poster-detail.png')});
+  const cleared=await readSave(page);
+  expect(cleared.codex.minnow).toMatchObject({count:1,maxSize:19.2,unread:false});
+  expect(cleared.codex.goldfish.unread).toBe(true);
+  expect(cleared.money).toBe(77);
+  expect(cleared.aquarium.displayed).toEqual({carp:2});
+  expect(cleared.inventory.fish).toEqual({minnow:2});
+  await poster.locator('[data-codex-page="0"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(poster.locator('[data-codex-number="10"]')).toContainText('NEW');
+  await page.reload();
+  await page.locator('[data-panel="codex"]').click();
+  await expect(poster.locator('[data-codex-page="1"]')).toHaveAttribute('aria-pressed','true');
+  await page.setViewportSize({width:760,height:480});
+  const gold=poster.locator('[data-codex-number="10"]');
+  await gold.scrollIntoViewIfNeeded();
+  await gold.hover();
+  await expect(tooltip).toContainText('금붕어');
+  await expect.poll(async()=>{
+    const {x,y,width,height}=await tooltip.boundingBox();
+    return x>=0&&y>=0&&x+width<=760&&y+height<=480;
+  }).toBe(true);
+  await page.mouse.move(0,0);
+  await page.screenshot({path:testInfo.outputPath('poster-small.png')});
+  await page.keyboard.press('Escape');
+  await expect(poster).toHaveCount(0);
+  await expect(tooltip).toBeHidden();
+});
+
+test('생물 그림이 로드되지 않아도 발견 이름과 상세 정보가 열려 있다',async({page})=>{
+  await page.route('**/assets/codex/specimen-01.png',route=>route.abort());
+  const poster=await openPoster(page,['minnow']);
+  const specimen=poster.locator('[data-codex-number="1"]');
+  await expect(specimen.getByText('이미지 없음')).toBeVisible();
+  await specimen.click();
+  await expect(poster.getByRole('region',{name:'생물 상세 정보'})).toContainText('피라미');
 });
