@@ -1517,9 +1517,9 @@ test('작은 창에서 상점에 접근하고 저장 오류가 나면 구매를 
   await expect(page.locator('#modalLayer')).toBeHidden();
 });
 
-async function clickMainTankFixture(page){
+async function clickTankFixture(page,x=520,y=360){
   await page.waitForFunction(()=>window.FishingAquariumDebug.camera().y>100);
-  await clickWorld(page,520,360);
+  await clickWorld(page,x,y);
 }
 
 async function openTankFixture(page,{slots,displayed={},capacity=10,placed=[]}){
@@ -1533,7 +1533,7 @@ async function openTankFixture(page,{slots,displayed={},capacity=10,placed=[]}){
   },{key:SAVE_KEY,slots,displayed,capacity,placed});
   await page.goto('/prototype/v3/');
   await page.evaluate(()=>window.FishingAquariumArt.ready);
-  await clickMainTankFixture(page);
+  await clickTankFixture(page);
   await expect(page.locator('.tank-workspace')).toBeVisible();
 }
 
@@ -1549,7 +1549,7 @@ test('가방과 메인 수조에서 드래그하고 키보드로 명시적 수�
   expect((await readSave(page)).inventory.slots[0].q).toBe(4);
   await page.screenshot({path:testInfo.outputPath('fish-displayed.png')});
   await page.reload();
-  await clickMainTankFixture(page);
+  await clickTankFixture(page);
   await expect(fish).toContainText('×1');
   await bag(0).focus();
   await page.keyboard.press('Enter');
@@ -1573,7 +1573,7 @@ test('가방과 메인 수조에서 드래그하고 키보드로 명시적 수�
   await expect(page.locator('#modalContent')).toContainText('방문 1명');
   await expect(page.locator('#modalContent')).toContainText('정산 대기 5G');
   await page.reload();
-  await clickMainTankFixture(page);
+  await clickTankFixture(page);
   await expect(fish).toContainText('×1');
   await expect(bag(1)).toHaveAccessibleName(/피라미 ×1/);
 });
@@ -1596,12 +1596,12 @@ test('만석과 잠금, 취소된 드래그가 생물을 보존한다',async({pa
   const before=await readSave(page);
   await bag(1).dispatchEvent('dragstart',{dataTransfer:await page.evaluateHandle(()=>new DataTransfer())});
   await page.keyboard.press('Escape');
-  await clickMainTankFixture(page);
+  await clickTankFixture(page);
   await water.dispatchEvent('drop',{dataTransfer:await page.evaluateHandle(()=>new DataTransfer())});
   expect((await readSave(page)).aquarium.displayed).toEqual(before.aquarium.displayed);
   await page.keyboard.press('Escape');
   await page.reload();
-  await clickMainTankFixture(page);
+  await clickTankFixture(page);
   await expect(fish).toContainText('×2');
   expect((await readSave(page)).inventory.fish).toEqual({minnow:2,carp:2});
 });
@@ -1610,7 +1610,7 @@ test('소형 수조 저장 실패는 양쪽을 보존하고 회수한 생물은 
   await openTankFixture(page,{slots:[null,null,null],displayed:{carp:2},
     placed:[{uid:'small-a',type:'smallTank',tx:16,ty:16,rot:0,fish:{minnow:2}},{uid:'small-b',type:'smallTank',tx:19,ty:16,rot:0,fish:{carp:1}}]});
   await page.keyboard.press('Escape');
-  await clickWorld(page,535,527);
+  await clickTankFixture(page,535,527);
   await expect(page.locator('.tank-panel')).toContainText('소형 수조');
   const fish=page.locator('[data-tank-fish="minnow"]');
   const slot=page.locator('[data-position="0"]');
@@ -1626,7 +1626,7 @@ test('소형 수조 저장 실패는 양쪽을 보존하고 회수한 생물은 
   await expect(fish).toContainText('×2');
   await expect(slot).toHaveAccessibleName(/비어 있음/);
   await page.reload();
-  await clickWorld(page,535,527);
+  await clickTankFixture(page,535,527);
   await fish.dragTo(slot);
   await expect(fish).toContainText('×1');
   await expect(slot).toContainText('×1');
