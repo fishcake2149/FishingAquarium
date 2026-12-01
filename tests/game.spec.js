@@ -1272,6 +1272,10 @@ test('7.4.5 게임 HUD 100·125·150%와 저장 복원 및 겹침 방지',async(
   });
   for(const viewport of [{width:1440,height:900},{width:1024,height:600},{width:700,height:480}]){
     await page.setViewportSize(viewport);
+    // Chromium dispatches resize asynchronously. Snapshot the new game
+    // viewport before comparing whether HUD scale changes its dimensions.
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().width))
+      .toBe(Math.round(720*viewport.width/viewport.height));
     await control.selectOption('1');
     const original=await snapshot();
     for(const scale of [1,1.25,1.5]){
@@ -1997,9 +2001,11 @@ for(const room of ['aquarium','shop','rohan']){
     await clickWorld(page,x,bottom-16);
     await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe(room==='rohan'?'home':room);
     await expectDryCanvas(page);
+    expect(await worldCanvasFilter(page)).toBe('none');
     await clickWorld(page,exitX,exitY);
     await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
     await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
+    await expectWorldFilter(page,'brightness(0.91)');
   });
 }
 
@@ -2014,8 +2020,83 @@ test('8.0.2 작은 화면의 확장 방은 비가 없고 성능 표시가 선택
   await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
   await expect(page.locator('.performance-debug')).toHaveCount(0);
   await expectDryCanvas(page);
+  expect(await worldCanvasFilter(page)).toBe('none');
   await page.goto('/prototype/v3/?performanceDebug=1');
   await expect(page.getByLabel('성능 진단')).toContainText('P99');
   await expect(page.getByLabel('성능 진단')).toBeInViewport();
   await expectDryCanvas(page);
+});
+
+const WEATHER_PRESETS_KEY='fishingAquarium_developer_weatherLighting_v1';
+const worldCanvasFilter=page=>page.locator('#worldCanvas').evaluate(canvas=>getComputedStyle(canvas).filter);
+const expectWorldFilter=(page,value)=>expect.poll(()=>worldCanvasFilter(page)).toContain(value);
+
+test('8.0.3 월드 패널에서 세 가지 색감이 부드럽게 전환되고 실제 날씨는 유지된다',async({page})=>{
+  await page.setViewportSize({width:760,height:480});
+  await countRainStrokes(page);
+  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({
+    version:31,absoluteMinutes:600,weather:'sunny',player:{x:850,y:590,dir:'down'}
+  })),RIVER_SAVE);
+  await page.goto(RIVER+'&developer=1');
+  await expectWorldFilter(page,'brightness(1.03)');
+  await page.getByText('개발자 도구',{exact:true}).click();
+  await expect(page.getByRole('button',{name:'기본값 복원'})).toBeInViewport();
+  const weather=page.locator('#developerWeather');
+  await weather.selectOption('rain');
+  await expect.poll(async()=>{
+    const current=await worldCanvasFilter(page);
+    return current!=='none'&&!current.includes('brightness(1.03)')&&!current.includes('brightness(0.91)');
+  },{intervals:[40,80,120]}).toBe(true);
+  await weather.selectOption('sunny');
+  await weather.selectOption('cloudy');
+  await expectWorldFilter(page,'brightness(0.96)');
+  await weather.selectOption('rain');
+  await expectWorldFilter(page,'brightness(0.91)');
+  await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
+  await expect(page.locator('#weatherText')).toContainText('맑음');
+  await page.locator('#developerWeatherPreview').uncheck();
+  await expectWorldFilter(page,'brightness(1.03)');
+});
+
+test('8.0.3 프리셋은 선택한 날씨만 저장하고 기본값 복원과 새로고침을 지원한다',async({page})=>{
+  await page.goto(RIVER+'&developer=1');
+  await page.getByText('개발자 도구',{exact:true}).click();
+  const weather=page.locator('#developerWeather');
+  const brightness=page.getByRole('slider',{name:/밝기/});
+  const saturation=page.getByRole('slider',{name:/채도/});
+  const temperature=page.getByRole('slider',{name:/색온도/});
+  await weather.selectOption('rain');
+  await brightness.fill('88');
+  await saturation.fill('76');
+  await temperature.fill('-50');
+  await brightness.press('ArrowRight');
+  await expect(brightness).toHaveValue('89');
+  await expectWorldFilter(page,'saturate(0.76)');
+  await page.getByRole('button',{name:'프리셋 저장'}).click();
+  const stored=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),WEATHER_PRESETS_KEY);
+  expect(stored.rain).toMatchObject({brightness:89,saturation:76,temperature:-50});
+  expect(stored.sunny).toMatchObject({brightness:103,saturation:105,temperature:24});
+  await page.reload();
+  await page.getByText('개발자 도구',{exact:true}).click();
+  await weather.selectOption('rain');
+  await expect(brightness).toHaveValue('89');
+  await expect(temperature).toHaveValue('-50');
+  await page.getByRole('button',{name:'기본값 복원'}).click();
+  await expect(temperature).toHaveValue('-34');
+  await expectWorldFilter(page,'brightness(0.91)');
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).rain.brightness,WEATHER_PRESETS_KEY)).toBe(91);
+});
+
+test('8.0.3 야간 비 색감은 약하게 적용되고 성능 비교 스위치는 색감만 끈다',async({page})=>{
+  await countRainStrokes(page);
+  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({
+    version:31,absoluteMinutes:1260,weather:'rain',player:{x:850,y:590,dir:'down'}
+  })),RIVER_SAVE);
+  await page.goto(RIVER);
+  await expectWorldFilter(page,'brightness(0.937)');
+  await expect(page.locator('#developerTools')).toBeHidden();
+  await page.goto(RIVER+'&worldLighting=0');
+  await expect(page.locator('#weatherText')).toContainText('비');
+  expect(await worldCanvasFilter(page)).toBe('none');
+  await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
 });
