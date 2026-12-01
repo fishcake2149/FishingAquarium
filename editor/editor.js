@@ -178,8 +178,13 @@
     };
   }
   function compileGrid(list){
+    const pond=originalPond(list),tiles=current().tiles;
     return traversal.compile(current(),list,{
       fallback:traversalFallback(list),
+      waterAt:(x,y)=>{
+        const tile=tiles?.[Math.floor(x/32)+','+Math.floor(y/32)];
+        return tile?['near','mid','far'].includes(tile):!!pond&&map.pondDistance(pond,x,y)<1.018;
+      },
       occupied:(x,y)=>list.some(o=>traversal.obstacleIntersects(o,x,y))
     });
   }

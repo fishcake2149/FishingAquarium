@@ -1079,8 +1079,10 @@ test('7.3단계 막힌 진입로와 겹친 통로를 비활성화한다',async({
     const open=traversal.compile(map,[bridge]);
     const blocked=traversal.compile(map,[bridge],{occupied:x=>x===5});
     const overlap=traversal.compile(map,[bridge,{...bridge,id:'custom:b'}]);
+    const removed=traversal.compile(map,[]);
     return {open:open.crossings.size,blocked:blocked.errors.has(bridge.id),waterRestored:blocked.blocked(3,3),
-      overlap:overlap.errors.size,leavesSide:open.canStep(3,3,3,4)};
+      overlap:overlap.errors.size,leavesSide:open.canStep(3,3,3,4),
+      bankWhenOpen:open.blocked(2,3),bankWhenClosed:removed.blocked(2,3)};
   });
-  expect(result).toEqual({open:2,blocked:true,waterRestored:true,overlap:2,leavesSide:false});
+  expect(result).toEqual({open:2,blocked:true,waterRestored:true,overlap:2,leavesSide:false,bankWhenOpen:false,bankWhenClosed:true});
 });

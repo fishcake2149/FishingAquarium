@@ -757,6 +757,7 @@ if(villageEdit&&(Object.keys(villageEdit.terrain||{}).length||customObjects.vill
       if(waterBlocks(x,y))return MAP.pondDepth(pond,x,y)||'near';
       return 'grass';
     },
+    waterAt:waterBlocks,
     occupied:(tx,ty)=>villageObstacle((tx+.5)*TILE,(ty+.5)*TILE,11)
   });
 }

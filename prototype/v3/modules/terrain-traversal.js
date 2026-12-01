@@ -26,9 +26,13 @@
     return Array.from({length},(_,i)=>[o.x/size+dx*i,o.y/size+dy*i]);
   }
 
-  function compile(scene,objects,{fallback,occupied=()=>false}={}){
+  function compile(scene,objects,{fallback,waterAt,occupied=()=>false}={}){
     const typeAt=(x,y)=>terrainAt(scene,x,y,fallback);
     const complete=(x,y)=>(x+1)*size<=scene.width&&(y+1)*size<=scene.height;
+    const wetPoint=waterAt||((x,y)=>{
+      const tx=Math.floor(x/size),ty=Math.floor(y/size);
+      return water(scene.tiles?.[key(tx,ty)]||fallback?.(tx,ty));
+    });
     const candidates=objects.filter(o=>!o.removed&&passage(o.asset));
     const crossings=new Map(),errors=new Map(),coverage=new Map();
     for(const o of candidates){
@@ -51,7 +55,12 @@
       }
     }
     for(const [k,o] of coverage)if(!errors.has(o.id))crossings.set(k,o);
-    const blocked=(x,y)=>occupied(x,y)||(isBlocked(typeAt(x,y))&&!crossings.has(key(x,y)));
+    function blocked(tx,ty){
+      if(occupied(tx,ty)||(isBlocked(typeAt(tx,ty))&&!crossings.has(key(tx,ty))))return true;
+      const {x,y}=cellCenter(tx,ty),r=nearPassage(x,y)?11:17,d=r*.72;
+      return [[0,0],[r,0],[-r,0],[0,r],[0,-r],[d,d],[d,-d],[-d,d],[-d,-d]].some(([ox,oy])=>
+        wetPoint(x+ox,y+oy)&&!crossings.has(key(Math.floor((x+ox)/size),Math.floor((y+oy)/size))));
+    }
     const canStep=(x,y,tx,ty)=>{
       if(x===tx&&y===ty)return true;
       const at=crossings.get(key(x,y)),to=crossings.get(key(tx,ty));
