@@ -1966,3 +1966,56 @@ test('8.0.1 주민이 좁은 울타리를 피한 뒤 목적지로 계속 이동�
   expect(positions.some(p=>p.y<=276||p.y>=404)).toBe(true);
   expect(positions.some(p=>p.x>317&&p.x<334&&p.y>=276&&p.y<=404)).toBe(false);
 });
+
+async function countRainStrokes(page){
+  await page.addInitScript(()=>{
+    window.rainStrokes=0;
+    const draw=CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke=function(...args){
+      if(this.canvas.id==='worldCanvas'&&/^rgba\(202, 225, 232, /.test(this.strokeStyle))window.rainStrokes++;
+      return draw.apply(this,args);
+    };
+  });
+}
+async function expectDryCanvas(page){
+  await page.evaluate(()=>{window.rainStrokes=0;});
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(()=>window.rainStrokes)).toBe(0);
+  await expect(page.locator('#weatherText')).toContainText('비');
+}
+for(const room of ['aquarium','shop','rohan']){
+  test(`8.0.2 비 날씨를 유지하며 ${room} 입장 즉시 빗줄기를 숨기고 퇴장 후 복원한다`,async({page})=>{
+    await countRainStrokes(page);
+    const [,x,bottom,exitX,exitY]=newBuildings.find(entry=>entry[0]===room);
+    await page.addInitScript(({x,bottom})=>localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+      version:31,absoluteMinutes:540,weather:'rain',player:{x,y:bottom+40,dir:'up'}
+    })),{x,bottom});
+    await page.goto(VILLAGE6);
+    await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
+    await page.waitForFunction(()=>{const d=window.FishingAquariumDebug;const {y}=d.player(),h=d.viewport().height;
+      return Math.abs(d.camera().y-Math.max(0,Math.min(896-h,y-h/2)))<2;});
+    await clickWorld(page,x,bottom-16);
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe(room==='rohan'?'home':room);
+    await expectDryCanvas(page);
+    await clickWorld(page,exitX,exitY);
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+    await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
+  });
+}
+
+test('8.0.2 작은 화면의 확장 방은 비가 없고 성능 표시가 선택적으로 나타난다',async({page})=>{
+  await page.setViewportSize({width:760,height:480});
+  await countRainStrokes(page);
+  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({
+    version:31,weather:'rain',scene:'aquarium',player:{x:1800,y:544,dir:'right'},
+    aquarium:{rooms:[{x:0,y:0},{x:1,y:0}],displayed:{minnow:2}}
+  })),SAVE_KEY);
+  await page.goto('/prototype/v3/');
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  await expect(page.locator('.performance-debug')).toHaveCount(0);
+  await expectDryCanvas(page);
+  await page.goto('/prototype/v3/?performanceDebug=1');
+  await expect(page.getByLabel('성능 진단')).toContainText('P99');
+  await expect(page.getByLabel('성능 진단')).toBeInViewport();
+  await expectDryCanvas(page);
+});

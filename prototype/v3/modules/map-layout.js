@@ -174,8 +174,32 @@
     edgeCtx.globalCompositeOperation='source-over';
     ctx.drawImage(edgeTile,x,y);
   }
+  // The existing alternating 8×8 atlas repeats identically in world space.
+  const floorSurfaces=new Map(),floorPatterns=new WeakMap();
+  function floorPattern(ctx,type){
+    let patterns=floorPatterns.get(ctx);
+    if(!patterns){patterns=new Map();floorPatterns.set(ctx,patterns);}
+    if(patterns.has(type))return patterns.get(type);
+    let atlas=floorSurfaces.get(type);
+    if(!atlas){
+      atlas=document.createElement('canvas');atlas.width=atlas.height=256;
+      const pen=atlas.getContext('2d');pen.imageSmoothingEnabled=false;
+      for(let ty=0;ty<8;ty++)for(let tx=0;tx<8;tx++)paintTexture(pen,type,tx,ty,tx*32,ty*32);
+      floorSurfaces.set(type,atlas);
+    }
+    const pattern=ctx.createPattern(atlas,'repeat');
+    patterns.set(type,pattern);
+    return pattern;
+  }
   function drawFloor(ctx,type,rect,cameraX=0,cameraY=0,worldViewport=true){
     const {x,y,w,h}=rect;
+    if(worldViewport&&tileImages.has(type)){
+      const pattern=floorPattern(ctx,type);
+      if(pattern){
+        ctx.save();ctx.translate(-cameraX,-cameraY);ctx.fillStyle=pattern;ctx.fillRect(x,y,w,h);ctx.restore();
+        return;
+      }
+    }
     const transform=ctx.getTransform();
     const originX=worldViewport?cameraX:(-transform.e/transform.a);
     const originY=worldViewport?cameraY:(-transform.f/transform.d);
@@ -201,7 +225,7 @@
     const distance=pondDistance(pond,x,y);
     return distance>1?null:distance>=.72?'near':distance>=.42?'mid':'far';
   }
-  function drawTiles(ctx,data,x=0,y=0,base,cull=true,waterTime=null,legacyPond=null){
+  function drawTiles(ctx,data,x=0,y=0,base,cull=true,waterTime=null,legacyPond=null,waves=true){
     if(!data?.tiles)return;
     const entries=data.tiles;
     const transform=ctx.getTransform();
@@ -215,7 +239,7 @@
     };
     const paint=(tx,ty,type)=>{
       const px=tx*32-x,py=ty*32-y;
-      if(waterTile(type))water.drawTile(ctx,type,tx,ty,px,py,depthAt,waterTime);
+      if(waterTile(type))water.drawTile(ctx,type,tx,ty,px,py,depthAt,waterTime,waves);
       else drawTerrainTile(ctx,type,tx,ty,px,py,entries,base);
     };
     if(!Number.isFinite(data.width)||!Number.isFinite(data.height)){

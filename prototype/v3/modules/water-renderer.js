@@ -77,7 +77,7 @@
     return canvas;
   }
 
-  function drawTile(ctx,depth,tx,ty,x,y,depthAt,time){
+  function drawTile(ctx,depth,tx,ty,x,y,depthAt,time,waves=true){
     const seed=hash(tx,ty);
     const neighbors=depthAt?offsets.map(([dx,dy])=>depthAt(tx+dx,ty+dy)):Array(9).fill(depth);
     ctx.drawImage(staticTile(depth,seed%4,neighbors),x,y);
@@ -85,15 +85,19 @@
     const prop=depth==='near'&&detail%9===0?'stones':
       depth==='near'&&detail%7===0||depth==='mid'&&detail%17===0?'grass':null;
     if(prop&&images.has(prop))ctx.drawImage(images.get(prop),x+5+detail%7,y+11+detail%6,15,10);
+    if(waves)drawRipple(ctx,depth,seed,x,y,time);
+  }
+
+  function drawRipple(ctx,depth,seed,x,y,time){
     const wave=images.get('ripple');
-    if(!wave||detail%5!==0)return;
+    if(!wave||(seed>>>4)%5!==0)return;
     const phase=time===null?3:(Math.floor(time/460)+(seed>>>16))%8;
-    const opacity=[.65,.77,.9,1,.88,.76,.64,.56][phase];
-    const previous=ctx.globalAlpha;
+    const opacity=waveOpacity[phase],previous=ctx.globalAlpha;
     ctx.globalAlpha=previous*opacity*(depth==='near'?.46:depth==='mid'?.34:.27);
     ctx.drawImage(wave,x+4+phase,y+5+(seed>>>10)%16,16,6);
     ctx.globalAlpha=previous;
   }
+  const waveOpacity=[.65,.77,.9,1,.88,.76,.64,.56];
 
   function drawLegacy(ctx,pond,x,y,time,cull=true){
     const left=Math.max(cull?Math.floor(x/size):-Infinity,Math.floor((pond.cx-1.18*pond.rx)/size));
@@ -119,5 +123,5 @@
     }
   }
 
-  window.FishingAquariumWater = Object.freeze({ready,drawTile,drawLegacy});
+  window.FishingAquariumWater = Object.freeze({drawRipple,hash,ready,drawTile,drawLegacy});
 })();

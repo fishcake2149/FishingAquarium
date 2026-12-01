@@ -689,8 +689,36 @@ function locationName(){if(state.scene==='home')return'연못 마을 · 주택';
   if(mapMode==='village6'&&p.x>=8*TILE&&p.x<16*TILE&&p.y>=10*TILE&&p.y<16*TILE)return'연못 마을 · 중앙 광장';
   return'연못 마을';
 }if(p.y<27*TILE)return p.x<14*TILE?'연못 마을 · 버스정류장':'연못 마을 · 아쿠아리움 언덕';if(p.y<38*TILE&&p.x>27*TILE&&p.x<36*TILE)return'연못 마을 · 내리막 계단길';if(pondNorm(p.x,p.y)<1.35)return'연못 마을 · 중앙 연못';if(p.y<46*TILE)return'연못 마을 · 윗마을';if(p.x<40*TILE)return'연못 마을 · 서쪽 주택가';if(p.x>92*TILE)return'연못 마을 · 동쪽 주택가';return'연못 마을'}
-function refreshHud(force=false){const bucket=Math.floor(performance.now()/250);if(!force&&bucket===ui.lastHud)return;ui.lastHud=bucket;dom.dateText.textContent=`${state.day}일`;dom.timeText.textContent=fmtTime(state.minute);dom.weatherText.textContent=`${currentWeather().icon} ${currentWeather().name}`;dom.locationText.textContent=locationName();dom.moneyText.textContent=`${state.money}G`;const q=questInfo();dom.questTitle.textContent=q.title;dom.questText.textContent=q.text;dom.bagUsage.textContent=`${uniqueStacks()}/${state.inventory.capacity}`;dom.bagGrid.innerHTML=state.inventory.slots.slice(0,9).map(entry=>{if(!entry)return '<div class="bag-slot empty"></div>';const name=escapeHtml(bagCatalog[entry.kind][entry.id].name);return `<div class="bag-slot" title="${name}"><img class="hud-item-icon" src="${inventoryIcon(entry)}" alt=""><span class="name">${name}</span><span class="qty">×${entry.q}</span></div>`;}).join('');dom.buildButton.classList.toggle('hidden',state.scene!=='aquarium');dom.iceBombCount.textContent=`×${itemCount('iceBomb')}`;updateInteractionHint()}
-function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text='좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(rectContains(managerRoom,state.player.x,state.player.y,30))text='관리자실 · 장부를 좌클릭';else if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){dom.interactionHint.innerHTML=`<b>●</b> ${text}`;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
+let visibleBagSignature='';
+function refreshHud(force=false){
+  const bucket=Math.floor(performance.now()/250);
+  if(!force&&bucket===ui.lastHud)return;
+  ui.lastHud=bucket;
+  const text=(element,value)=>{if(element.textContent!==value)element.textContent=value;};
+  const weather=currentWeather(),quest=questInfo();
+  text(dom.dateText,`${state.day}일`);
+  text(dom.timeText,fmtTime(state.minute));
+  text(dom.weatherText,`${weather.icon} ${weather.name}`);
+  text(dom.locationText,locationName());
+  text(dom.moneyText,`${state.money}G`);
+  text(dom.questTitle,quest.title);
+  text(dom.questText,quest.text);
+  text(dom.bagUsage,`${uniqueStacks()}/${state.inventory.capacity}`);
+  const slots=state.inventory.slots.slice(0,9);
+  const signature=slots.map(entry=>entry?`${entry.kind}:${entry.id}:${entry.q}`:'').join('|');
+  if(signature!==visibleBagSignature){
+    visibleBagSignature=signature;
+    dom.bagGrid.innerHTML=slots.map(entry=>{
+      if(!entry)return '<div class="bag-slot empty"></div>';
+      const name=escapeHtml(bagCatalog[entry.kind][entry.id].name);
+      return `<div class="bag-slot" title="${name}"><img class="hud-item-icon" src="${inventoryIcon(entry)}" alt=""><span class="name">${name}</span><span class="qty">×${entry.q}</span></div>`;
+    }).join('');
+  }
+  dom.buildButton.classList.toggle('hidden',state.scene!=='aquarium');
+  text(dom.iceBombCount,`×${itemCount('iceBomb')}`);
+  updateInteractionHint();
+}
+function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text='좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(rectContains(managerRoom,state.player.x,state.player.y,30))text='관리자실 · 장부를 좌클릭';else if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){const markup=`<b>●</b> ${text}`;if(dom.interactionHint.innerHTML!==markup)dom.interactionHint.innerHTML=markup;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
 
 // --- Rendering ---------------------------------------------------------------
 function lighting(){const h=gameHour();let dark=0,tint=null,shadowLen=7;if(h>=7&&h<16){shadowLen=8}else if(h>=16&&h<20){const t=(h-16)/4;dark=.03+t*.18;tint=`rgba(224,126,70,${.04+t*.12})`;shadowLen=8+18*t}else if(h>=4&&h<7){const t=(h-4)/3;dark=.32*(1-t);tint=`rgba(88,108,151,${.13*(1-t)})`;shadowLen=25-17*t}else{dark=.47;tint='rgba(32,52,96,.22)';shadowLen=5}if(state.weather==='cloudy')dark+=.06;if(state.weather==='rain')dark+=.11;return{dark:clamp(dark,0,.62),tint,shadowLen}}
@@ -723,8 +751,43 @@ function drawConifer(t){
   for(const [dy,w,c] of [[-42,18,'#35684f'],[-29,24,'#2e5d47'],[-14,30,'#274f3c']]){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x,y+dy*s);ctx.lineTo(x-w*s,y+(dy+34)*s);ctx.lineTo(x+w*s,y+(dy+34)*s);ctx.closePath();ctx.fill()}
   ctx.fillStyle='rgba(136,166,132,.23)';ctx.fillRect(x-5*s,y-26*s,3*s,25*s);ctx.restore();
 }
+let villageLayers=null;
+function prepareVillageLayers(){
+  const {width,height}=villageEdit;
+  function surface(){
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;
+    return canvas;
+  }
+  const base=surface(),pen=base.getContext('2d');
+  pen.imageSmoothingEnabled=false;
+  MAP.drawFloor(pen,'grass',{x:0,y:0,w:width,h:height});
+  MAP.drawTiles(pen,villageEdit,0,0,'grass',true,null,null,false);
+  const waves=[];
+  for(const [key,depth] of Object.entries(villageEdit.tiles||{})){
+    if(!wet(depth))continue;
+    const [tx,ty]=key.split(',').map(Number),seed=WATER.hash(tx,ty);
+    if((seed>>>4)%5===0)waves.push({x:tx*TILE,y:ty*TILE,seed,depth});
+  }
+  let terrain=null;
+  if(traversalGrid&&!terrainDebug){
+    terrain=surface();
+    const context=terrain.getContext('2d');
+    context.imageSmoothingEnabled=false;
+    TERRAIN_ART.draw(context,villageEdit,customObjects.village,traversalGrid);
+  }
+  villageLayers={base,terrain,waves};
+}
 function drawVillageGround(){
   const waterTime=animateWater?performance.now():null;
+  if(villageLayers){
+    ctx.drawImage(villageLayers.base,-camera.x,-camera.y);
+    for(const wave of villageLayers.waves){
+      const x=wave.x-camera.x,y=wave.y-camera.y;
+      if(x>=-TILE&&x<=VIEW.w&&y>=-TILE&&y<=VIEW.h)WATER.drawRipple(ctx,wave.depth,wave.seed,x,y,waterTime);
+    }
+    return;
+  }
   if(villageEdit?.blank){MAP.drawFloor(ctx,'grass',{x:0,y:0,w:villageEdit.width,h:villageEdit.height},camera.x,camera.y);MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,'grass',true,waterTime);return;}
   ctx.fillStyle='#3f5f49';ctx.fillRect(0,0,VIEW.w,VIEW.h);
   ctx.save();ctx.translate(-camera.x,-camera.y);ctx.fillStyle='#304c3d';for(let x=-180;x<CONFIG.villageCols*TILE+260;x+=320){ctx.beginPath();ctx.moveTo(x,270);ctx.lineTo(x+95,90+(Math.abs(x/320)%3)*34);ctx.lineTo(x+190,150);ctx.lineTo(x+340,270);ctx.closePath();ctx.fill()}ctx.restore();
@@ -795,21 +858,46 @@ function drawPerson(x,y,style,dir,moving,name,isPlayer=false,npcId=null){
   if(dir!=='up'){const eyeShift=dir==='left'?-2:dir==='right'?2:0;ctx.fillStyle='#f7f1df';if(isPlayer){ctx.fillRect(-5+eyeShift,-16,4,3);ctx.fillRect(2+eyeShift,-16,4,3)}ctx.fillStyle='#26231f';ctx.fillRect(-4+eyeShift,-15,2,2);ctx.fillRect(3+eyeShift,-15,2,2);ctx.fillStyle='#b86f61';ctx.fillRect(-1+eyeShift,-10,3,1)}
   ctx.restore();if(name)pixelText(name,s.x,s.y-31,9,'#fff0bd','center')
 }
-function drawEntities(originVisible=true){const list=[];if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!terrainColors[o.asset])list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);for(const e of list)e.fn()}
+function drawEntities(originVisible=true){const list=[];if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!terrainColors[o.asset])list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);if(performanceHud)drawnObjects+=list.length;for(const e of list)e.fn()}
 function drawCastStuff(){if(state.scene!=='village')return;if(cast.mode==='charging'&&cast.landing){const a=w2s(state.player.x,state.player.y),b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.setLineDash([7,7]);ctx.strokeStyle='#fff0a8d9';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y-10);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=cast.depth?DEPTH[cast.depth].color:'#cf6b64';ctx.beginPath();ctx.arc(b.x,b.y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff5cf';ctx.stroke();ctx.restore()}if(['waiting','bite'].includes(cast.mode)&&cast.landing){const b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.translate(b.x,b.y+Math.sin(cast.pulse)*2);ctx.fillStyle='#f6f0de';ctx.fillRect(-3,-8,6,8);ctx.fillStyle='#d95b4e';ctx.fillRect(-3,-12,6,5);ctx.fillStyle='#283d47';ctx.fillRect(-1,-17,2,5);ctx.restore()}}
+const villageDrawList=[];
 function drawVillage(){
   drawVillageGround();drawEditorObjects(true);
-  if(traversalGrid)TERRAIN_ART.draw(ctx,villageEdit,customObjects.village,traversalGrid,camera.x,camera.y,false,terrainDebug);
+  if(villageLayers?.terrain)ctx.drawImage(villageLayers.terrain,-camera.x,-camera.y);
+  else if(traversalGrid)TERRAIN_ART.draw(ctx,villageEdit,customObjects.village,traversalGrid,camera.x,camera.y,false,terrainDebug);
   drawCastStuff();
-  const list=[];
-  for(const b of buildings){const r=tileRect(b);list.push({y:r.y+r.h+(editedDepth.get(b)||0),fn:()=>drawBuilding(b)})}
-  for(const r of rocks)list.push({y:r.y+r.h+(editedDepth.get(r)||0),fn:()=>drawRock(r)});
-  for(const t of trees)list.push({y:t.y+(editedDepth.get(t)||0),fn:()=>drawTree(t)});
-  for(const t of conifers)list.push({y:t.ty*TILE+(editedDepth.get(t)||0),fn:()=>drawConifer(t)});
-  for(const item of customObjects.village)if(!terrainColors[item.asset]&&!TRAVERSAL.passage(item.asset))list.push({y:item.y+item.h+item.depth,fn:()=>drawEditedObject(item)});
-  for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)});
-  list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});
-  list.sort((a,b)=>a.y-b.y);for(const e of list)e.fn()
+  const list=villageDrawList;
+  list.length=0;
+  for(const entry of villageStaticDrawables)if(visible(entry.bounds,0))list.push(entry);
+  for(const n of npcs){
+    if(!visible({x:n.x-42,y:n.y-60,w:84,h:70},0))continue;
+    if(!n.drawEntry)n.drawEntry={y:0,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)};
+    n.drawEntry.y=n.y;
+    list.push(n.drawEntry);
+  }
+  playerDrawEntry.y=state.player.y;
+  list.push(playerDrawEntry);
+  list.sort(compareDepth);
+  if(performanceHud)drawnObjects=list.length;
+  for(const entry of list)entry.fn();
+}
+const compareDepth=(a,b)=>a.y-b.y;
+const playerDrawEntry={y:0,fn:()=>drawPerson(state.player.x,state.player.y,playerStyle,state.player.dir,
+  input.keys.size>0&&!ui.modal&&!buildState.active,null,true)};
+const playerStyle={hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'};
+function prepareVillageDrawables(){
+  const entries=[];
+  for(const b of buildings){
+    const r=tileRect(b);
+    entries.push({bounds:rect(r.x-28,r.y-48,r.w+56,r.h+75),y:r.y+r.h+(editedDepth.get(b)||0),fn:()=>drawBuilding(b)});
+  }
+  for(const r of rocks)entries.push({bounds:rect(r.x-32,r.y-32,r.w+64,r.h+64),y:r.y+r.h+(editedDepth.get(r)||0),fn:()=>drawRock(r)});
+  for(const t of trees)entries.push({bounds:t.editorArt||rect(t.x-165,t.y-220,330,250),y:t.y+(editedDepth.get(t)||0),fn:()=>drawTree(t)});
+  for(const t of conifers)entries.push({bounds:t.editorArt||rect(t.tx*TILE-165,t.ty*TILE-220,330,300),y:t.ty*TILE+(editedDepth.get(t)||0),fn:()=>drawConifer(t)});
+  for(const o of customObjects.village)if(!terrainColors[o.asset]&&!TRAVERSAL.passage(o.asset)){
+    entries.push({bounds:o,y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});
+  }
+  return entries;
 }
 
 function visibleAquariumRooms(){return roomView().visible(camera.x,camera.y,VIEW.w,VIEW.h)}
@@ -858,7 +946,7 @@ function drawAquarium(){
     pixelText('마을로',exit.x+aquariumExit.w/2,exit.y+aquariumExit.h/2+4,9,'#ffe9ad','center');
   }
 }
-function drawInteriorTank(){const s=w2s(aquariumTank.x,aquariumTank.y),L=lighting();ctx.fillStyle=`rgba(40,40,30,${shadowAlpha()})`;ctx.fillRect(s.x+L.shadowLen,s.y+L.shadowLen*.5,aquariumTank.w,aquariumTank.h);ctx.fillStyle=state.story.firstTankRepaired?'rgba(39,109,126,.84)':'rgba(66,84,84,.72)';ctx.fillRect(s.x,s.y,aquariumTank.w,aquariumTank.h);ctx.strokeStyle='#49382a';ctx.lineWidth=10;ctx.strokeRect(s.x,s.y,aquariumTank.w,aquariumTank.h);if(state.story.firstTankRepaired){ART.draw(ctx,'tank',s.x,s.y,aquariumTank.w,aquariumTank.h);let i=0;for(const[id,q]of Object.entries(state.aquarium.displayed))for(let k=0;k<q&&i<20;k++,i++)drawExhibitFish(id,s.x+45+(i*67%(aquariumTank.w-90)),s.y+42+((i*43)%(aquariumTank.h-75)),SPECIES[id].rarity==='고급'?'#e6c268':'#d4ddbb',i%2?1:-1)}pixelText('메인 수조',s.x+aquariumTank.w*.5,s.y-10,10,'#fff0bd','center')}
+function drawInteriorTank(){if(!visible(aquariumTank,34))return;if(performanceHud)drawnObjects++;const s=w2s(aquariumTank.x,aquariumTank.y),L=lighting();ctx.fillStyle=`rgba(40,40,30,${shadowAlpha()})`;ctx.fillRect(s.x+L.shadowLen,s.y+L.shadowLen*.5,aquariumTank.w,aquariumTank.h);ctx.fillStyle=state.story.firstTankRepaired?'rgba(39,109,126,.84)':'rgba(66,84,84,.72)';ctx.fillRect(s.x,s.y,aquariumTank.w,aquariumTank.h);ctx.strokeStyle='#49382a';ctx.lineWidth=10;ctx.strokeRect(s.x,s.y,aquariumTank.w,aquariumTank.h);if(state.story.firstTankRepaired){ART.draw(ctx,'tank',s.x,s.y,aquariumTank.w,aquariumTank.h);let i=0;for(const[id,q]of Object.entries(state.aquarium.displayed))for(let k=0;k<q&&i<20;k++,i++)drawExhibitFish(id,s.x+45+(i*67%(aquariumTank.w-90)),s.y+42+((i*43)%(aquariumTank.h-75)),SPECIES[id].rarity==='고급'?'#e6c268':'#d4ddbb',i%2?1:-1)}pixelText('메인 수조',s.x+aquariumTank.w*.5,s.y-10,10,'#fff0bd','center')}
 function drawManagerRoom(){
   const r=w2s(managerRoom.x,managerRoom.y);ctx.fillStyle='#9d744d';ctx.fillRect(r.x,r.y,managerRoom.w,managerRoom.h);
   for(let y=0;y<managerRoom.h;y+=TILE){ctx.fillStyle=(y/TILE)%2?'rgba(128,88,53,.16)':'rgba(255,228,174,.08)';ctx.fillRect(r.x,r.y+y,managerRoom.w,TILE)}
@@ -866,14 +954,15 @@ function drawManagerRoom(){
   const door=w2s(managerDoor.x,managerDoor.y);ctx.fillStyle='#3d2b20';ctx.fillRect(door.x-5,door.y-8,managerDoor.w+10,12);ctx.fillStyle='#815a3c';ctx.fillRect(door.x+7,door.y-44,managerDoor.w*.72,40);ctx.fillStyle='#d9b764';ctx.fillRect(door.x+managerDoor.w*.72,door.y-25,4,4);pixelText('관계자 외 출입금지',door.x+managerDoor.w/2,door.y-54,9,'#ffe3a1','center');
   const d=w2s(managerDesk.x,managerDesk.y);ctx.fillStyle='#65432b';ctx.fillRect(d.x,d.y,managerDesk.w,managerDesk.h);ctx.fillStyle='#d9bc79';ctx.fillRect(d.x+14,d.y+10,44,28);ctx.fillStyle='#b99a61';ctx.fillRect(d.x+68,d.y+10,14,14)
 }
-function drawPlaced(){for(const p of state.placed){const rc=placedRect(p),s=w2s(rc.x,rc.y);if(p.type==='rug'){ctx.fillStyle='#b96f6c';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.fillStyle='#e6b58b';for(let x=5;x<rc.w;x+=18)ctx.fillRect(s.x+x,s.y+5,5,rc.h-10)}else if(p.type==='plant'){ctx.fillStyle='#855739';ctx.fillRect(s.x+7,s.y+18,18,14);ctx.fillStyle='#4f8a58';ctx.fillRect(s.x+13,s.y+2,6,20);ctx.fillRect(s.x+5,s.y+6,10,8);ctx.fillRect(s.x+17,s.y+5,10,9)}else if(p.type==='smallTank'){ctx.fillStyle='rgba(42,121,137,.82)';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#49382a';ctx.lineWidth=5;ctx.strokeRect(s.x,s.y,rc.w,rc.h);ART.draw(ctx,'small-tank',s.x,s.y,rc.w,rc.h);let i=0;for(const[id,q]of Object.entries(p.fish||{}))for(let k=0;k<q;k++,i++)drawExhibitFish(id,s.x+18+(i*21%(Math.max(31,rc.w-30))),s.y+12+((i*13)%(Math.max(21,rc.h-20))),SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1)}}}
+function drawPlaced(){for(const p of state.placed){const rc=placedRect(p);if(!visible(rc,0))continue;if(performanceHud)drawnObjects++;const s=w2s(rc.x,rc.y);if(p.type==='rug'){ctx.fillStyle='#b96f6c';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.fillStyle='#e6b58b';for(let x=5;x<rc.w;x+=18)ctx.fillRect(s.x+x,s.y+5,5,rc.h-10)}else if(p.type==='plant'){ctx.fillStyle='#855739';ctx.fillRect(s.x+7,s.y+18,18,14);ctx.fillStyle='#4f8a58';ctx.fillRect(s.x+13,s.y+2,6,20);ctx.fillRect(s.x+5,s.y+6,10,8);ctx.fillRect(s.x+17,s.y+5,10,9)}else if(p.type==='smallTank'){ctx.fillStyle='rgba(42,121,137,.82)';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#49382a';ctx.lineWidth=5;ctx.strokeRect(s.x,s.y,rc.w,rc.h);ART.draw(ctx,'small-tank',s.x,s.y,rc.w,rc.h);let i=0;for(const[id,q]of Object.entries(p.fish||{}))for(let k=0;k<q;k++,i++)drawExhibitFish(id,s.x+18+(i*21%(Math.max(31,rc.w-30))),s.y+12+((i*13)%(Math.max(21,rc.h-20))),SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1)}}}
 function drawShop(){ctx.fillStyle='#6b5139';ctx.fillRect(0,0,VIEW.w,VIEW.h);const W=CONFIG.shopCols*TILE,H=CONFIG.shopRows*TILE;MAP.drawFloor(ctx,'wood',{x:2*TILE,y:2*TILE,w:W-4*TILE,h:H-4*TILE},camera.x,camera.y);MAP.drawTiles(ctx,editedMap?.scenes.shop,camera.x,camera.y);drawEditorObjects(true);const c=w2s(shopCounter.x,shopCounter.y);ctx.fillStyle='#6c472d';ctx.fillRect(c.x,c.y,shopCounter.w,shopCounter.h);ctx.fillStyle='#a77746';ctx.fillRect(c.x,c.y,shopCounter.w,12);pixelText('마르코의 계산대',c.x+shopCounter.w/2,c.y-10,10,'#ffe4a2','center');for(const sh of shopShelves){const s=w2s(sh.x,sh.y);ctx.fillStyle='#6f4a31';ctx.fillRect(s.x,s.y,sh.w,sh.h);ctx.fillStyle='#b3814d';for(let y=10;y<sh.h-8;y+=28){ctx.fillRect(s.x+5,s.y+y,sh.w-10,5);for(let x=10;x<sh.w-12;x+=21){ctx.fillStyle=((x+y)/7)%2?'#d2b35e':'#6f9b5c';ctx.fillRect(s.x+x,s.y+y-12,9,10)}}}const e=w2s(shopExit.x,shopExit.y);ctx.fillStyle='#65432b';ctx.fillRect(e.x,e.y,shopExit.w,shopExit.h);pixelText('마을로 나가기',e.x+shopExit.w/2,e.y+shopExit.h/2+4,9,'#ffe9ad','center');ctx.fillStyle='#b76558';ctx.fillRect(w2s(14*TILE,11*TILE).x,w2s(14*TILE,11*TILE).y,6*TILE,2*TILE);pixelText('미끼 · 낚시용품',w2s(17*TILE,12*TILE).x,w2s(17*TILE,12*TILE).y,10,'#fff0bd','center');drawEditorObjects(false);drawEntities()}
 
 function drawBuildGhost(){if(!buildState.active)return;const d=BUILD_DEFS[buildState.type],swap=buildState.rot%2===1,rc=rect(buildState.tx*TILE,buildState.ty*TILE,(swap?d.th:d.tw)*TILE,(swap?d.tw:d.th)*TILE),s=w2s(rc.x,rc.y);ctx.save();ctx.globalAlpha=.55;ctx.fillStyle=buildState.valid?'#9fe0b3':'#e28d82';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#fff6d5';for(let x=0;x<=rc.w;x+=TILE){ctx.beginPath();ctx.moveTo(s.x+x,s.y);ctx.lineTo(s.x+x,s.y+rc.h);ctx.stroke()}for(let y=0;y<=rc.h;y+=TILE){ctx.beginPath();ctx.moveTo(s.x,s.y+y);ctx.lineTo(s.x+rc.w,s.y+y);ctx.stroke()}ctx.restore()}
 function drawLighting(){const L=lighting();if(L.tint){ctx.fillStyle=L.tint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}if(L.dark>0){ctx.fillStyle=`rgba(13,24,43,${L.dark})`;ctx.fillRect(0,0,VIEW.w,VIEW.h)}if(state.scene==='village'&&isNight()){for(const b of buildings){const r=tileRect(b),s=w2s(r.x+r.w*.5,r.y+r.h*.6);if(s.x<-120||s.x>VIEW.w+120)continue;const g=ctx.createRadialGradient(s.x,s.y,2,s.x,s.y,85);g.addColorStop(0,'rgba(255,215,120,.21)');g.addColorStop(1,'rgba(255,215,120,0)');ctx.fillStyle=g;ctx.fillRect(s.x-90,s.y-90,180,180)}}}
 const rain=Array.from({length:130},()=>({x:Math.random()*1600,y:Math.random()*900,s:300+Math.random()*260,l:6+Math.random()*9}));
-function updateRain(dt){if(state.weather!=='rain')return;for(const r of rain){r.y+=r.s*dt;r.x-=r.s*.22*dt;if(r.y>VIEW.h+20||r.x<-20){r.y=-20;r.x=Math.random()*VIEW.w+80}}}
-function drawWeather(){if(state.weather==='rain'){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}else if(state.weather==='cloudy'){ctx.fillStyle='rgba(210,218,206,.05)';ctx.fillRect(0,0,VIEW.w,VIEW.h)}}
+const showsRain=()=>state.scene==='village'&&state.weather==='rain';
+function updateRain(dt){if(!showsRain())return;for(const r of rain){r.y+=r.s*dt;r.x-=r.s*.22*dt;if(r.y>VIEW.h+20||r.x<-20){r.y=-20;r.x=Math.random()*VIEW.w+80}}}
+function drawWeather(){if(showsRain()){ctx.save();ctx.strokeStyle='rgba(202,225,232,.55)';for(const r of rain){ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x-r.l*.3,r.y+r.l);ctx.stroke()}ctx.restore()}else if(state.weather==='cloudy'){ctx.fillStyle='rgba(210,218,206,.05)';ctx.fillRect(0,0,VIEW.w,VIEW.h)}}
 function drawFishingOverlay(){
   if(!fishing)return;
   const {width,height}=fishingCanvas,cx=width/2,cy=height/2;
@@ -1128,6 +1217,48 @@ if(mapMode==='catalog')window.FishingAquariumMapCatalog={
   }
 };
 if(mapMode==='catalog')return;
+const villageStaticDrawables=prepareVillageDrawables();
+if(villageEdit?.blank&&villageEdit.width*villageEdit.height<=3_000_000){
+  await Promise.all([MAP.tilesReady,WATER.ready,TERRAIN_ART.ready]);
+  prepareVillageLayers();
+}
 loadGame();resizeViewport();if(state.scene==='aquarium'&&state.aquarium.rooms.length>1)updateCamera(Infinity);refreshHud(true);showToast(lastLoadReport?.recovered?'저장 데이터를 복구했습니다. 자세한 내용은 개발자 콘솔을 확인하세요.':'연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용',lastLoadReport?.recovered?4:2.2);if(state.pendingCatch)inventoryUI.open('pendingCatch');else canvas.focus({preventScroll:true});
-let last=performance.now(),acc=0;function frame(now){const delta=Math.min(CONFIG.maxFrameDelta,Math.max(0,(now-last)/1000));last=now;acc+=delta;let steps=0;while(acc>=CONFIG.fixedStep&&steps<10){fixedUpdate(CONFIG.fixedStep);acc-=CONFIG.fixedStep;steps++}if(steps>=10)acc=0;render();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+let last=null,acc=0;
+const performanceHud=new URLSearchParams(location.search).get('performanceDebug')==='1'?document.createElement('pre'):null;
+const timings=performanceHud?new Float64Array(180):null;
+let timingIndex=0,timingCount=0,lastHudUpdate=0,drawnObjects=0;
+if(performanceHud){
+  performanceHud.className='performance-debug';
+  performanceHud.setAttribute('aria-label','성능 진단');
+  document.body.append(performanceHud);
+}
+document.addEventListener('visibilitychange',()=>{last=null;acc=0;});
+function showPerformance(now,interval,updateMs,renderMs){
+  if(interval>0){
+    timings[timingIndex++%timings.length]=interval;
+    timingCount=Math.min(timings.length,timingCount+1);
+  }
+  if(!timingCount||now-lastHudUpdate<500)return;
+  lastHudUpdate=now;
+  const measured=timings.slice(0,timingCount).sort();
+  const quantile=p=>measured[Math.ceil(measured.length*p)-1];
+  const fixed=value=>value.toFixed(1);
+  const average=measured.reduce((sum,n)=>sum+n,0)/measured.length;
+  performanceHud.textContent=`FPS ${fixed(1000/average)} · 프레임 ${fixed(interval)}ms\nP95 ${fixed(quantile(.95))}ms · P99 ${fixed(quantile(.99))}ms · >33ms ${measured.filter(n=>n>33).length}회\n업데이트 ${fixed(updateMs)}ms · 렌더 ${fixed(renderMs)}ms · 표시 오브젝트 ${drawnObjects}`;
+}
+function frame(now){
+  const interval=last===null?0:Math.max(0,now-last);
+  last=now;
+  acc+=Math.min(CONFIG.maxFrameDelta,interval/1000);
+  const start=performanceHud?performance.now():0;
+  let steps=0;
+  while(acc>=CONFIG.fixedStep&&steps<10){fixedUpdate(CONFIG.fixedStep);acc-=CONFIG.fixedStep;steps++;}
+  if(steps>=10)acc=0;
+  const drawing=performanceHud?performance.now():0;
+  if(performanceHud)drawnObjects=0;
+  render();
+  if(performanceHud)showPerformance(now,interval,drawing-start,performance.now()-drawing);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 })();
