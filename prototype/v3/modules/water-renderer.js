@@ -11,16 +11,23 @@
   const depthKeys = Object.keys(palette);
   const ready = Promise.all([...depthKeys,'stones','grass','ripple'].map(name=>new Promise(resolve=>{
     const image=new Image();
+    // The preview host redirects PNG requests to GitHub Raw.
+    image.crossOrigin='anonymous';
     image.onload=()=>{
-      images.set(name,image);
-      if(isWater(name)){
-        const canvas=surface(size*4,size);
-        const ctx=canvas.getContext('2d',{willReadFrequently:true});
-        ctx.drawImage(image,0,0,canvas.width,size);
-        samples.set(name,ctx.getImageData(0,0,canvas.width,size).data);
-        tiles.clear();
+      try{
+        if(isWater(name)){
+          const canvas=surface(size*4,size);
+          const ctx=canvas.getContext('2d',{willReadFrequently:true});
+          ctx.drawImage(image,0,0,canvas.width,size);
+          samples.set(name,ctx.getImageData(0,0,canvas.width,size).data);
+          tiles.clear();
+        }
+        images.set(name,image);
+      }catch(error){
+        console.warn('Water texture fallback:',name,error);
+      }finally{
+        resolve();
       }
-      resolve();
     };
     image.onerror=resolve;
     image.src=new URL('water-'+name+'.png',root);
