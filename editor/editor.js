@@ -323,8 +323,8 @@
     if(asset){
       if(traversal.passage(asset)){
         const list=objects();
-        const span=traversal.span(current(),asset,$('passageDirection').value,Math.floor(p.x/32),Math.floor(p.y/32),traversalFallback(list));
-        if(!span){say('선택한 통로에 맞는 물 또는 절벽 타일을 클릭하세요.');return;}
+        const span=traversal.span(current(),asset,$('passageDirection').value,Math.floor(p.x/32),Math.floor(p.y/32),traversalFallback(list),Number($('passageWidth').value));
+        if(!span){say('폭만큼 양 끝이 맞는 물 또는 절벽 구간을 선택하세요.');return;}
         const id=freshId(),o={id,asset,...span,depth:0,collision:null,path:[]};
         const grid=compileGrid([...list,o]);
         if(grid.errors.has(id)){say(grid.errors.get(id));return;}
@@ -422,6 +422,12 @@
   }
   $('village6').onclick=()=>loadPreset(map.villagePreset,'6단계 마을');
   $('traversalPreset').onclick=()=>loadPreset(map.traversalPreset,'지형 예제');
+  $('riverPreset').onclick=async()=>{
+    try{
+      const river=await map.fetchRiverVillage();
+      loadPreset(()=>river,'굽이물 마을');
+    }catch(error){say('굽이물 마을을 열지 못했습니다. '+error.message);}
+  };
   $('makeBorder').onclick=()=>{
     if(!isOutside())return;
     const area=current(),cells=traversal.perimeter(area),list=objects();

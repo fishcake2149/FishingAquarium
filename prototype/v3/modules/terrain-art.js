@@ -35,6 +35,17 @@
     }
   }
 
+  function deck(ctx,id,lane,lanes,section,sections){
+    const image=images.get(id);
+    if(lanes===1||!image){base(ctx,id,-16,-16);return;}
+    const stairs=id==='cliff-stairs';
+    const side=lane===0?0:7,sideEnd=lane===lanes-1?32:25;
+    const face=section===0?0:3,faceEnd=section===sections-1?32:29;
+    const transverse=sideEnd-side,longitudinal=faceEnd-face;
+    if(stairs)ctx.drawImage(image,side,face,transverse,longitudinal,-16,-16,32,32);
+    else ctx.drawImage(image,face,side,longitudinal,transverse,-16,-16,32,32);
+  }
+
   function draw(ctx,scene,objects,grid,x=0,y=0,transformed=false,debug=false){
     if(!scene)return;
     const terrain=scene.terrain||{};
@@ -61,7 +72,12 @@
         ctx.save();ctx.translate(tx*32-x+16,ty*32-y+16);
         const vertical=o.direction==='vertical';
         if(vertical!==(o.asset==='cliff-stairs'))ctx.rotate(Math.PI/2);
-        base(ctx,o.asset,-16,-16);ctx.restore();
+        const lanes=(vertical?o.w:o.h)/32,sections=(vertical?o.h:o.w)/32;
+        let lane=vertical?tx-o.x/32:ty-o.y/32;
+        if(vertical&&o.asset!=='cliff-stairs')lane=lanes-1-lane;
+        let section=vertical?ty-o.y/32:tx-o.x/32;
+        if(!vertical&&o.asset==='cliff-stairs')section=sections-1-section;
+        deck(ctx,o.asset,lane,lanes,section,sections);ctx.restore();
       }
       ctx.restore();
       if(invalid&&transformed){

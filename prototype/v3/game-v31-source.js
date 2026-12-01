@@ -13,6 +13,10 @@ const animateWater=new URLSearchParams(location.search).get('water')!=='static'&
 const mapMode=new URLSearchParams(location.search).get('map');
 let editedMap=null;
 if(mapMode==='village6'||mapMode==='traversal')editedMap=MAP.validate(mapMode==='traversal'?MAP.traversalPreset():MAP.villagePreset());
+if(mapMode==='river'){
+  try{editedMap=await MAP.fetchRiverVillage();}
+  catch(error){console.warn('굽이물 마을 로드 오류:',error);document.body.textContent='굽이물 마을을 불러오지 못했습니다.';return;}
+}
 if(mapMode==='draft'||mapMode==='published'){
   try{
     let raw;
@@ -80,8 +84,9 @@ function customSolid(scene,x,y,r){
 }
 const PLAYTEST=new URLSearchParams(location.search).get('playtest')==='stage45';
 const CONFIG={...BASE_CONFIG,aquariumCols:MAP.aquarium.cols,aquariumRows:MAP.aquarium.rows,
-  ...(mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
+  ...(mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
 if(mapMode==='village6'||mapMode==='traversal')document.title+=' · 새 마을';
+if(mapMode==='river')document.title+=' · 굽이물 마을';
 if(PLAYTEST)document.title+=' · PC 플레이 테스트';
 const RULES=window.FishingAquariumRules;
 const ART=window.FishingAquariumArt;
@@ -346,9 +351,10 @@ const visualVisitors=[];
 function updateVisitors(dt){if(!state.aquarium.isOpen||reputation()<=0||!aquariumOpenHours())return;visitorClock-=dt;if(visitorClock<=0){visitorClock=clamp(8-reputation()*.14,2.7,8)+Math.random()*3;const a=state.aquarium,ok=Math.random()<acceptance();if(ok){a.totalVisitors++;a.todayVisitors++;a.todayTicketRevenue+=a.ticketPrice;a.todaySatisfactionSum+=clamp(82-(a.ticketPrice-recommendedTicket())*6+Math.random()*12-6,25,100);state.pendingRevenue+=a.ticketPrice;if(state.scene==='aquarium')visualVisitors.push({x:layout.spawn.x*TILE,y:layout.spawn.y*TILE,tx:(12+Math.random()*18)*TILE,ty:(14+Math.random()*9)*TILE,t:8+Math.random()*8,shirt:['#d98b70','#6e9dbc','#8e78a4','#75a07e'][Math.floor(Math.random()*4)],dir:'up'})}else a.turnedAway++}for(let i=visualVisitors.length-1;i>=0;i--){const v=visualVisitors[i];v.t-=dt;const dx=v.tx-v.x,dy=v.ty-v.y,d=Math.hypot(dx,dy);if(d>4){if(Math.abs(dx)>Math.abs(dy))v.dir=dx<0?'left':'right';else v.dir=dy<0?'up':'down';v.x+=dx/d*40*dt;v.y+=dy/d*40*dt}if(v.t<=0)visualVisitors.splice(i,1)}}
 
 // --- Fishing -----------------------------------------------------------------
-function canStartCast(){if(state.scene!=='village'||ui.modal||fishing||buildState.active)return false;const f=facingVec();for(let d=22;d<=126;d+=6)if(getWaterDepth(state.player.x+f.x*d,state.player.y+f.y*d))return true;return false}
+function castWaterDepth(x,y){return crossingAt(x,y)?null:getWaterDepth(x,y);}
+function canStartCast(){if(state.scene!=='village'||ui.modal||fishing||buildState.active)return false;const f=facingVec();for(let d=22;d<=126;d+=6)if(castWaterDepth(state.player.x+f.x*d,state.player.y+f.y*d))return true;return false}
 function startCast(){if(!canStartCast())return false;cast={mode:'charging',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0};dom.castGauge.classList.remove('hidden');return true}
-function updateCast(dt){if(cast.mode==='charging'){cast.value+=cast.dir*92*dt;if(cast.value>=100){cast.value=100;cast.dir=-1}else if(cast.value<=0){cast.value=0;cast.dir=1}const f=facingVec(),d=lerp(CONFIG.castMinDistance,CONFIG.castMaxDistance,cast.value/100);cast.landing={x:state.player.x+f.x*d,y:state.player.y+f.y*d};cast.depth=getWaterDepth(cast.landing.x,cast.landing.y);dom.castFill.style.width=`${cast.value}%`;dom.castMarker.style.left=`calc(${cast.value}% - 2px)`;dom.castDepthHint.textContent=cast.depth?`${DEPTH[cast.depth].label} · ${DEPTH[cast.depth].name}`:'이 거리에는 물이 없음'}else if(cast.mode==='waiting'){cast.pulse+=dt*4;cast.biteTimer-=dt;if(cast.biteTimer<=0){const s=chooseBite(cast.depth);if(!s){showToast('지금 이 수심에는 입질이 거의 없네요.');resetCast();return}startFishing(s)}}}
+function updateCast(dt){if(cast.mode==='charging'){cast.value+=cast.dir*92*dt;if(cast.value>=100){cast.value=100;cast.dir=-1}else if(cast.value<=0){cast.value=0;cast.dir=1}const f=facingVec(),d=lerp(CONFIG.castMinDistance,CONFIG.castMaxDistance,cast.value/100);cast.landing={x:state.player.x+f.x*d,y:state.player.y+f.y*d};cast.depth=castWaterDepth(cast.landing.x,cast.landing.y);dom.castFill.style.width=`${cast.value}%`;dom.castMarker.style.left=`calc(${cast.value}% - 2px)`;dom.castDepthHint.textContent=cast.depth?`${DEPTH[cast.depth].label} · ${DEPTH[cast.depth].name}`:'이 거리에는 물이 없음'}else if(cast.mode==='waiting'){cast.pulse+=dt*4;cast.biteTimer-=dt;if(cast.biteTimer<=0){const s=chooseBite(cast.depth);if(!s){showToast('지금 이 수심에는 입질이 거의 없네요.');resetCast();return}startFishing(s)}}}
 function releaseCast(){if(cast.mode!=='charging')return;dom.castGauge.classList.add('hidden');if(!cast.landing||!cast.depth){showToast('찌가 물에 닿지 않았어요.');resetCast();return}cast.mode='waiting';cast.biteTimer=lerp(CONFIG.biteMin,CONFIG.biteMax,Math.random())/(BOBBERS[state.equipment.bobber]?.biteMult||1);if(state.equipment.bait&&itemCount(state.equipment.bait)>0){removeItem(state.equipment.bait,1);if(itemCount(state.equipment.bait)<=0)state.equipment.bait=null}showToast(`${DEPTH[cast.depth].label}에 찌가 떨어졌습니다.`);saveGame()}
 function resetCast(){cast={mode:'idle',value:0,dir:1,landing:null,depth:null,biteTimer:0,pulse:0};dom.castGauge.classList.add('hidden')}
 const speciesEligible=(species,depth)=>RULES.speciesEligible(species,depth,state.weather,state.minute);
@@ -436,6 +442,7 @@ function questInfo(){if(!state.story.firstTankRepaired)return{title:'다시 물�
 function locationName(){if(state.scene==='home')return'연못 마을 · 주택';if(state.scene==='shop')return'연못 마을 · 마르코 상점';if(state.scene==='aquarium'){if(rectContains(managerRoom,state.player.x,state.player.y))return'연못 마을 · 아쿠아리움 관리자실';return'연못 마을 · 낡은 아쿠아리움'}const p=state.player;if(villageEdit?.blank){
   const stop=customObjects.village.find(o=>o.asset==='bus-stop');
   if(stop&&dist(p.x,p.y,stop.x+stop.w/2,stop.y+stop.h)<170)return'연못 마을 · 버스정류장';
+  if(mapMode==='river')return '굽이물 마을';
   if(mapMode==='village6'&&p.x>=8*TILE&&p.x<16*TILE&&p.y>=10*TILE&&p.y<16*TILE)return'연못 마을 · 중앙 광장';
   return'연못 마을';
 }if(p.y<27*TILE)return p.x<14*TILE?'연못 마을 · 버스정류장':'연못 마을 · 아쿠아리움 언덕';if(p.y<38*TILE&&p.x>27*TILE&&p.x<36*TILE)return'연못 마을 · 내리막 계단길';if(pondNorm(p.x,p.y)<1.35)return'연못 마을 · 중앙 연못';if(p.y<46*TILE)return'연못 마을 · 윗마을';if(p.x<40*TILE)return'연못 마을 · 서쪽 주택가';if(p.x>92*TILE)return'연못 마을 · 동쪽 주택가';return'연못 마을'}
