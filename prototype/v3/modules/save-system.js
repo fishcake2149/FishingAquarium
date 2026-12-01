@@ -1,8 +1,10 @@
 (function exposeSaveSystem(root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('./inventory.js') : root.FishingAquariumInventory);
+  const common = typeof module === 'object' && module.exports;
+  const api = factory(common ? require('./inventory.js') : root.FishingAquariumInventory,
+    common ? require('./codex.js') : root.FishingAquariumCodex);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.FishingAquariumSaveSystem = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule(inventoryApi) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule(inventoryApi,codexApi) {
   'use strict';
 
   const SCENES = new Set(['village', 'aquarium', 'shop']);
@@ -87,6 +89,7 @@
           ownedRods: { ...d.equipment.ownedRods, ...sanitizeCounts(equipment.ownedRods, rodIds, report, 'equipment.ownedRods', 1) }
         },
         codex: {},
+        codexPage: codexApi.pageIndex(s.codexPage),
         pendingCatch: null,
         shopNew: Array.isArray(s.shopNew)?[...new Set(s.shopNew.filter(id=>id==='wide'||itemIds.has(id)))]:[],
         aquarium: {
@@ -124,6 +127,7 @@
         const record = object(entry);
         state.codex[id] = {
           count: integer(record.count, 0, 0),
+          unread: record.unread === true,
           minSize: record.minSize == null ? null : finite(record.minSize, null, 0),
           maxSize: record.maxSize == null ? null : finite(record.maxSize, null, 0),
           firstLocation: typeof record.firstLocation === 'string' ? record.firstLocation : '연못 마을',

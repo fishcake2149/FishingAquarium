@@ -171,3 +171,48 @@
 .tank-guide,.tank-message { margin:.5rem 0; font-size:.86rem; }
 .tank-message { min-height:1.1rem; font-weight:700; }
 @media(max-width:820px) { .tank-workspace-grid { grid-template-columns:1fr; } }
+
+/* Natural history plates */
+.modal-card:has(.codex-workspace) { width:min(1110px,95vw); max-height:92vh; padding:1rem; background:#dcad7a; border-color:#6b452f; }
+.codex-workspace { color:#40342a; }
+.codex-top { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem 1rem; margin:0 2.1rem .65rem 0; }
+.codex-top .panel-title { margin:0; font-size:1.05rem; }
+.codex-top nav { display:flex; flex-wrap:wrap; gap:.3rem; }
+.codex-top button { padding:.31rem .5rem; color:#533d2c; font-weight:700; border:1px solid #9b6d45; border-radius:4px; background:#fff0ca; cursor:pointer; }
+.codex-top button[aria-pressed=true] { color:#fff4d7; background:#755139; }
+.codex-scroll { overflow:auto; border:1px solid #866345; border-radius:4px; background:#eedcb7; scrollbar-color:#a3774f #eedcb7; }
+.codex-paper { min-width:780px; padding:.85rem 1rem .55rem; background:radial-gradient(ellipse at 44% 46%,#faf1d7 12%,#f3e5c4 78%,#e8d1a4); box-shadow:inset 0 0 14px #9f744955; }
+.codex-heading { display:grid; justify-items:center; gap:.15rem; padding:.35rem; text-align:center; border-block:1px solid #ad9272; }
+.codex-heading span { color:#674c36; font-size:.68rem; letter-spacing:.16em; }
+.codex-heading strong { font-family:Georgia,'Malgun Gothic',serif; font-size:1.45rem; letter-spacing:.08em; }
+.codex-plate { position:relative; aspect-ratio:960 / 400; }
+.codex-specimen { position:absolute; left:var(--x); top:var(--y); width:var(--w); height:var(--h);
+  display:grid; grid-template-rows:minmax(0,1fr) auto; gap:.25rem; place-items:center; min-width:0;
+  padding:0 .25rem .12rem; border:0; color:#493728; background:none; cursor:pointer; }
+.codex-specimen.undiscovered { color:#5b4d48; cursor:default; }
+.codex-specimen[aria-pressed=true] { border-radius:5px; color:#684825; }
+.codex-workspace :is(button,.codex-scroll):focus-visible { outline:2px solid #4a6561; outline-offset:-2px; }
+.codex-art { position:relative; display:block; width:95%; height:100%; min-height:0; }
+.codex-art img { position:absolute; top:5%; left:0; width:100%; height:89%; object-fit:contain; image-rendering:pixelated; }
+.codex-art img[hidden],.codex-unavailable[hidden] { display:none; }
+.undiscovered .codex-art img { filter:brightness(0) saturate(100%) opacity(.71); }
+.codex-unavailable { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); white-space:nowrap; color:#69523f; font-size:.72rem; border:1px dashed #977c53; padding:.3rem; }
+.codex-caption { display:flex; align-items:center; justify-content:center; gap:.35rem; white-space:nowrap; letter-spacing:.065em;
+  padding:.04rem .25rem; font-size:.79rem; }
+.codex-caption > span { color:#785e46; font:italic .71rem Georgia,serif; }
+.codex-caption em { font-style:normal; font-size:.63rem; font-weight:800; letter-spacing:0; background:#f2cf7d; border:1px solid #956533; border-radius:2px; padding:.05rem .22rem; }
+.codex-detail { background:#f8e8c5; border:1px solid #97704d; border-radius:3px; margin-top:.55rem; padding:.55rem .7rem; }
+.codex-detail h3 { margin:0 0 .3rem; font-size:1rem; }
+.codex-detail dl { display:flex; flex-wrap:wrap; gap:.25rem .75rem; margin:0; font-size:.8rem; }
+.codex-detail dl div { display:flex; gap:.25rem; }
+.codex-detail dt { font-weight:700; }
+.codex-detail dd { margin:0; }
+.codex-message { margin:.25rem 0 0; font-size:.78rem; }
+.codex-message:empty { display:none; }
+.codex-tooltip { position:fixed; z-index:500; display:grid; gap:.14rem; pointer-events:none; max-width:min(16rem,calc(100vw - 12px));
+  padding:.45rem .6rem; border:2px solid #785838; color:#463124; border-radius:4px; background:#fff0cd; box-shadow:0 4px 0 #573c2960; font-size:.78rem; }
+.codex-tooltip[hidden] { display:none; }
+.codex-paper::before { content:""; position:absolute; inset:.5rem; border:1px solid #9a805f; pointer-events:none; }
+.codex-paper { position:relative; }
+.codex-art img { transform:rotate(var(--tilt)) scaleX(var(--facing,1)); }
+@media(max-height:540px) { .codex-scroll { max-height:calc(85vh - 4rem); } }

@@ -98,3 +98,21 @@ test('NEW 식별자는 유효한 상품만 중복 없이 재저장되고 구형 
   assert.equal(system.save(state).ok,true);
   assert.deepEqual(system.load().state.shopNew,state.shopNew);
 });
+
+test('구형 도감은 기존 기록을 보존하며 NEW 기본값과 포스터 페이지를 복구한다',()=>{
+  const {system}=harness();
+  const legacy={version:31,money:77,codex:{minnow:{count:7,minSize:8,maxSize:15}},aquarium:{displayed:{carp:2}}};
+  const old=system.normalize(legacy).state;
+  assert.equal(old.codexPage,0);
+  assert.equal(old.codex.minnow.unread,false);
+  const next=system.normalize({...legacy,codexPage:1,codex:{minnow:{...legacy.codex.minnow,unread:true}}}).state;
+  for(let i=0;i<2;i++){
+    assert.equal(system.save(next).ok,true);
+    assert.deepEqual(system.load().state,next);
+  }
+  assert.equal(next.codex.minnow.count,7);
+  assert.equal(next.codex.minnow.maxSize,15);
+  assert.equal(next.codex.minnow.unread,true);
+  assert.equal(next.money,77);
+  assert.deepEqual(next.aquarium.displayed,{carp:2});
+});

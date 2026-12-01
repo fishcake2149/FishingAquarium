@@ -143,7 +143,7 @@ function facingVec(){return state.player.dir==='up'?{x:0,y:-1}:state.player.dir=
 const tileRect=o=>rect(o.tx*TILE,o.ty*TILE,o.tw*TILE,o.th*TILE);
 function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 
-function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},pendingCatch:null,shopNew:[],inventory:{capacity:9,slots:Array(9).fill(null),fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
+function defaultState(){return{version:CONFIG.saveVersion,absoluteMinutes:480,day:1,minute:480,weather:'sunny',money:0,pendingRevenue:0,lastSettlement:null,scene:'village',player:{x:editorSpawn('village').x,y:editorSpawn('village').y,dir:'right'},pendingCatch:null,shopNew:[],inventory:{capacity:9,slots:Array(9).fill(null),fish:{},items:{wideBait:0,curiosityBait:0,iceBomb:0}},equipment:{rod:'basic',bobber:'basic',bait:null,active:'iceBomb',ownedRods:{basic:1,wide:0}},codex:{},codexPage:0,aquarium:{displayed:{},mainTankCapacity:10,ticketPrice:5,isOpen:false,totalVisitors:0,turnedAway:0,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,reputation:0},story:{stage:0,firstTankRepaired:false,localReopening:false,busUnlocked:false},buildInventory:{smallTank:1,rug:1,plant:2},placed:[],stats:{caught:0}}}
 let state=defaultState();
 const bagCatalog={fish:SPECIES,item:ITEMS,rod:RODS,bobber:BOBBERS};
 const BAG=window.FishingAquariumInventory.createInventory({species:SPECIES,items:ITEMS,rods:RODS,bobbers:BOBBERS});
@@ -354,7 +354,12 @@ const uniqueStacks=()=>state.inventory.slots.filter(Boolean).length;
 const addFish=(id,q=1)=>BAG.add(state,'fish',id,q);
 const removeItem=(id,q=1)=>BAG.remove(state,'item',id,q);
 const fishSize=id=>RULES.fishSize(id);
-function recordCatch(id,size){const rec=state.codex[id]||{count:0,minSize:null,maxSize:null,firstLocation:'연못 마을',firstDay:state.day},record=rec.maxSize==null||size>rec.maxSize;rec.count++;rec.minSize=rec.minSize==null?size:Math.min(rec.minSize,size);rec.maxSize=rec.maxSize==null?size:Math.max(rec.maxSize,size);rec.lastDay=state.day;state.codex[id]=rec;state.stats.caught++;return record}
+function recordCatch(id,size){
+  const result=window.FishingAquariumCodex.recordCatch(state.codex[id],size,state.day);
+  state.codex[id]=result.entry;
+  state.stats.caught++;
+  return result.record;
+}
 const displayedTotal=RULES.displayedTotal;
 const reputation=()=>RULES.reputation(state.aquarium.displayed,state.placed);
 const chooseWeather=()=>RULES.chooseWeather();
@@ -468,8 +473,8 @@ function rotatePlacement(){if(!buildState.active)return;const d=BUILD_DEFS[build
 // --- Modal UI ----------------------------------------------------------------
 function showToast(text,d=2.2){dom.toast.textContent=text;dom.toast.classList.remove('hidden');ui.toast=d}
 function updateToast(dt){if(ui.toast>0){ui.toast-=dt;if(ui.toast<=0)dom.toast.classList.add('hidden')}}
-function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
-function closeModal(save=true){if(state.pendingCatch)return;if(ui.modal==='shop'&&shopUI.cancel())return;inventoryUI.cancelDrag();ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
+function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;if(ui.modal==='codex'&&kind!=='codex')codexUI.close();ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
+function closeModal(save=true){if(state.pendingCatch)return;if(ui.modal==='shop'&&shopUI.cancel())return;inventoryUI.cancelDrag();if(ui.modal==='codex')codexUI.close();ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
 function showDialogue(name,text,emoji='🙂'){openModal('dialogue',`<div class="dialogue-portrait">${emoji}</div><div class="dialogue-name">${escapeHtml(name)}</div><div class="dialogue-text">${escapeHtml(text)}</div>`)}
 const inventoryUI=window.FishingAquariumInventoryUI.createInventoryUI({
   container:dom.modalContent,getState:()=>state,show:openModal,
@@ -544,7 +549,22 @@ function resolvePendingCatch(action,index){
   return '';
 }
 function openInventory(){openBag('inventory')}
-function openCodex(){const cards=Object.values(SPECIES).map(s=>{const r=state.codex[s.id],depth=s.id==='loach'?'근 · 비 오는 날 원':s.depths.map(d=>DEPTH[d].name.replace('거리','')).join('/');return`<div class="panel-card codex-card ${r?'':'locked'} ${s.rarity==='고급'?'rarity-advanced':''}"><b>${r?s.icon:'?'} ${r?s.name:'???'}</b>${r?`잡은 횟수 ${r.count}<br>최대 ${r.maxSize?.toFixed(1)??'—'}cm<br>최소 ${r.minSize?.toFixed(1)??'—'}cm<br>수심 ${depth}<br>시간 ${s.time==='night'?'밤 20:00–04:00':'종일'}<br>날씨 ${s.weather.map(w=>WEATHER[w].name).join('/')}`:'아직 발견하지 못했습니다.'}</div>`}).join('');openModal('codex',`<h2 class="panel-title">📖 연못 생물 도감 · ${Object.keys(state.codex).length}/14</h2><div class="panel-sub">크기는 잡을 때마다 측정되지만 가방에 개체별로 저장하지 않습니다.</div><div class="panel-grid">${cards}</div>`)}
+const codexUI=window.FishingAquariumCodexUI.createCodexUI({
+  container:dom.modalContent,show:openModal,getState:()=>state,update:updateCodexView,
+  model:window.FishingAquariumCodex,species:SPECIES,depth:DEPTH,weather:WEATHER,escape:escapeHtml
+});
+function updateCodexView({page,seen}){
+  const before=state;
+  if(seen&&Object.hasOwn(state.codex,seen)){
+    state={...state,codex:{...state.codex,[seen]:{...state.codex[seen],unread:false}}};
+  }else if(page!==undefined)state={...state,codexPage:page};
+  if(saveGame())return true;
+  state=before;
+  return false;
+}
+function openCodex(){
+  if(!state.pendingCatch&&!fishing&&cast.mode==='idle'&&!buildState.active)codexUI.open();
+}
 function openEquipment(){openBag('equipment')}
 function displayedAllTotal(){let t=displayedTotal(state.aquarium.displayed);for(const p of state.placed)t+=displayedTotal(p.fish||{});return t}
 function openAquariumStatus(){const last=state.lastSettlement;openModal('aquarium',`<h2 class="panel-title">🐠 아쿠아리움 상태</h2><div class="panel-grid"><div class="panel-card"><b>운영</b>${state.aquarium.isOpen?'마을 주민 대상 재개장':'아직 폐업 상태'}<br>전시 생물 ${displayedAllTotal()}마리<br>평판 ${reputation()}</div><div class="panel-card"><b>오늘</b>방문 ${state.aquarium.todayVisitors}명<br>정산 대기 ${state.aquarium.todayTicketRevenue}G</div><div class="panel-card"><b>누적</b>입장 ${state.aquarium.totalVisitors}명<br>입장 포기 ${state.aquarium.turnedAway}명</div>${last?`<div class="panel-card"><b>최근 정산</b>${last.day}일 · ${last.visitors}명<br>순수익 ${last.net}G</div>`:''}</div><div class="panel-sub" style="margin-top:12px">입장료 변경과 시간 넘기기는 관리자실 장부에서만 할 수 있습니다.</div>`)}
@@ -829,8 +849,8 @@ canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;pointerWorld(e)
 canvas.addEventListener('pointerup',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=false;if(fishing||ui.modal)return;if(buildState.active)return;if(cast.mode==='charging'){releaseCast();return}if(cast.mode==='waiting'){resetCast();showToast('찌를 회수했습니다.');return}handleWorldClick()});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 dom.fishingOverlay.addEventListener('pointerdown',e=>{if(e.button===0)input.pointerDown=true});dom.fishingOverlay.addEventListener('pointerup',e=>{if(e.button===0)input.pointerDown=false});dom.iceBombButton.addEventListener('pointerdown',e=>{e.stopPropagation();input.pointerDown=false;useIceBomb()});dom.modalClose.addEventListener('click',()=>closeModal());dom.modalBackdrop.addEventListener('click',()=>closeModal());
-document.querySelectorAll('[data-panel]').forEach(btn=>btn.addEventListener('click',()=>{if(ui.modal==='tank')return;const p=btn.dataset.panel;if(p==='inventory')openInventory();else if(p==='codex')openCodex();else if(p==='equipment')openEquipment();else if(p==='aquarium')openAquariumStatus()}));
-dom.buildButton.addEventListener('click',()=>{if(ui.modal!=='tank')openBuildMenu()});dom.rotateBuild.addEventListener('click',rotatePlacement);dom.cancelBuild.addEventListener('click',cancelPlacement);
+document.querySelectorAll('[data-panel]').forEach(btn=>btn.addEventListener('click',()=>{if(ui.modal==='tank'||ui.modal==='codex')return;const p=btn.dataset.panel;if(p==='inventory')openInventory();else if(p==='codex')openCodex();else if(p==='equipment')openEquipment();else if(p==='aquarium')openAquariumStatus()}));
+dom.buildButton.addEventListener('click',()=>{if(ui.modal!=='tank'&&ui.modal!=='codex')openBuildMenu()});dom.rotateBuild.addEventListener('click',rotatePlacement);dom.cancelBuild.addEventListener('click',cancelPlacement);
 dom.resetButton.addEventListener('click',()=>{if(state.pendingCatch)return;if(!confirm('낚시 아쿠아리움 v3.1 저장 데이터를 초기화할까요?'))return;localStorage.removeItem(CONFIG.saveKey);normalizeState(defaultState());npcs.splice(0,npcs.length,...npcDefs.map(d=>({...d,path:[],pathIndex:0,repath:Math.random()*2,dir:'down',moving:false})));camera.x=camera.y=0;saveGame();showToast('저장 데이터를 초기화했습니다.');refreshHud(true)});
 window.addEventListener('beforeunload',event=>{
   if(!saveGame()&&state.pendingCatch){event.preventDefault();event.returnValue='';}
