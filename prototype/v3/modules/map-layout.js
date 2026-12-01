@@ -28,9 +28,10 @@
     resident2:{hours:[0,16],inside:[96,41],outside:[100,58]},
     resident3:{hours:[0,15],inside:[31,57],outside:[38,64]}
   });
+  const traversal=window.FishingAquariumTraversal;
   const houses=['house-small','house-standard','house-large','house-wood'];
   const furnishings=['bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table'];
-  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses];
+  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses,...traversal.passages];
   function prop(id,asset,x,y,w,h,solid=true){
     return{id:'custom:'+id,asset,x,y,w,h,collision:solid?{x:4,y:6,w:w-8,h:h-10}:null};
   }
@@ -57,8 +58,8 @@
       if(d<=1)tiles[x+','+y]=d>.65?'near':d>.28?'mid':'far';
     }
     const objects=[{id:'spawn:player',x:368,y:480,w:24,h:32},
-      {...prop('placeholder','aquarium',426,100,236,176),id:'building:aquarium'},
-      {...prop('placeholder','shop',513,500,146,112),id:'building:shop'},
+      {...prop('placeholder','aquarium',426,100,236,176),id:'building:aquarium',collisionMode:'auto'},
+      {...prop('placeholder','shop',513,500,146,112),id:'building:shop',collisionMode:'auto'},
       {...prop('bus-stop','bus-stop',82,98,94,80,false),collision:{x:9,y:49,w:71,h:25}},
       {...prop('bus','bus',190,126,119,67,false),collision:{x:5,y:29,w:108,h:35}}];
     const homeSpecs=[
@@ -66,7 +67,7 @@
       ['luka','house-standard',100,465,115,100],['workshop','house-large',254,575,145,119],
       ['resident','house-standard',79,640,131,102]
     ];
-    homeSpecs.forEach(([id,asset,x,y,w,h],i)=>objects.push({...prop(id,asset,x,y,w,h),room:houseRoom(i)}));
+    homeSpecs.forEach(([id,asset,x,y,w,h],i)=>objects.push({...prop(id,asset,x,y,w,h),room:houseRoom(i),collisionMode:'auto'}));
     const people=[['rohan',786,459],['yotri',695,400],['luka',265,352],['bruno',341,726],['resident1',368,408],['resident2',475,585],['resident3',188,591]];
     for(const [id,x,y] of people)objects.push({id:'npc:'+id,x,y,w:26,h:36});
     const decor=[
@@ -85,6 +86,28 @@
       shop:{width:1088,height:768,objects:[prop('shop-rod','rod',301,148,40,69,false),prop('shop-rug','rug',460,435,136,78,false),prop('shop-plant','plant',739,420,36,47)]}
     }};
   }
+  function traversalPreset(){
+    const map=villagePreset(), village=map.scenes.village;
+    village.terrain={};
+    for(let x=22;x<=27;x++)village.terrain[x+',9']='cliff';
+    for(let y=6;y<=8;y++)village.terrain['22,'+y]='cliff';
+    for(let x=21;x<=27;x++)village.terrain[x+',7']='cliff';
+    for(let x=23;x<=28;x++)village.terrain[x+',20']='stone-wall';
+    for(let y=23;y<=26;y++)village.terrain['28,'+y]='forest-edge';
+    for(let x=22;x<=28;x++)village.terrain[x+',26']='forest-edge';
+    const add=(asset,direction,x,y)=>{
+      const span=traversal.span(village,asset,direction,x,y);
+      if(span)village.objects.push({id:'custom:demo-'+asset,asset,...span});
+    };
+    add('bridge-wood','horizontal',30,14);
+    add('bridge-stone','horizontal',32,19);
+    add('cliff-stairs','vertical',25,9);
+    village.objects.find(o=>o.id==='custom:garden-3').y=110;
+    const rohan=village.objects.find(o=>o.id==='npc:rohan');
+    Object.assign(rohan,{x:912,y:464,path:[{x:1264,y:464},{x:912,y:464}]});
+    return map;
+  }
+
   const water=window.FishingAquariumWater;
   const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',sand:'#e7bf82',wood:'#bc844e',ceramic:'#dbb69e',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
@@ -230,6 +253,12 @@
           if(!finite(c.x,-8192,8192)||!finite(c.y,-8192,8192)||!finite(c.w,1,8192)||!finite(c.h,1,8192))throw new Error('충돌 사각형이 잘못되었습니다.');
           clean.collision={x:c.x,y:c.y,w:c.w,h:c.h};
         }
+        if(o.collisionMode==='auto'||o.collisionMode==='manual')clean.collisionMode=o.collisionMode;
+        if(traversal.passage(clean.asset)){
+          if(scene!=='village'||!o.id.startsWith('custom:')||!['horizontal','vertical'].includes(o.direction))throw new Error('통로의 장소 또는 방향이 잘못되었습니다.');
+          clean.direction=o.direction;
+          clean.collision=null;
+        }
         if(o.path!=null){
           if(!Array.isArray(o.path)||o.path.length>100||o.path.some(p=>!p||!finite(p.x,0,data.width)||!finite(p.y,0,data.height)))throw new Error('NPC 경유점을 확인하세요.');
           clean.path=o.path.map(({x,y})=>({x,y}));
@@ -239,13 +268,13 @@
           if(!finite(room.width,256,2048)||!finite(room.height,256,2048)||!Array.isArray(room.objects)||room.objects.length>300)throw new Error('주택 내부 크기 또는 가구 목록을 확인하세요.');
           const roomIds=new Set();
           clean.room={width:room.width,height:room.height,objects:room.objects.map(item=>{
-            if(!item||typeof item.id!=='string'||!/^custom:[a-z0-9-]+$/.test(item.id)||roomIds.has(item.id)||!assets.includes(item.asset)||houses.includes(item.asset))throw new Error('주택 내부 오브젝트가 잘못되었습니다.');
+            if(!item||typeof item.id!=='string'||!/^custom:[a-z0-9-]+$/.test(item.id)||roomIds.has(item.id)||!assets.includes(item.asset)||houses.includes(item.asset)||traversal.passage(item.asset))throw new Error('주택 내부 오브젝트가 잘못되었습니다.');
             roomIds.add(item.id);
             if(item.removed)return{id:item.id,asset:item.asset,removed:true};
             if(!finite(item.x,0,room.width)||!finite(item.y,0,room.height)||!finite(item.w,1,2048)||!finite(item.h,1,2048))throw new Error('주택 내부 좌표를 확인하세요.');
             const c=item.collision;
             if(c&&(!finite(c.x,-2048,2048)||!finite(c.y,-2048,2048)||!finite(c.w,1,2048)||!finite(c.h,1,2048)))throw new Error('주택 내부 충돌을 확인하세요.');
-            return{id:item.id,asset:item.asset,x:item.x,y:item.y,w:item.w,h:item.h,depth:0,path:[],collision:c?{x:c.x,y:c.y,w:c.w,h:c.h}:null};
+            return{id:item.id,asset:item.asset,x:item.x,y:item.y,w:item.w,h:item.h,depth:0,path:[],collision:c?{x:c.x,y:c.y,w:c.w,h:c.h}:null,...(['auto','manual'].includes(item.collisionMode)?{collisionMode:item.collisionMode}:{})};
           })};
           validateTiles(room,clean.room,false);
         }
@@ -256,11 +285,20 @@
         const output=result.scenes[scene];
         if(data.blank===true)output.blank=true;
         if(data.hidePond===true)output.hidePond=true;
+        if(data.terrain!=null){
+          if(typeof data.terrain!=='object'||Array.isArray(data.terrain)||Object.keys(data.terrain).length>65536)throw new Error('지형 경계 목록이 잘못되었습니다.');
+          output.terrain={};
+          for(const [key,type] of Object.entries(data.terrain)){
+            if(!/^\d{1,3},\d{1,3}$/.test(key)||!traversal.boundary(type))throw new Error('지형 경계 좌표 또는 유형을 확인하세요.');
+            const [x,y]=key.split(',').map(Number);
+            if(x*32<data.width&&y*32<data.height)output.terrain[x+','+y]=type;
+          }
+        }
 
       }
       validateTiles(data,result.scenes[scene],scene==='village');
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
 })();

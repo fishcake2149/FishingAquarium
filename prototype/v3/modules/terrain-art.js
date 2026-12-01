@@ -1,0 +1,79 @@
+(() => {
+  'use strict';
+
+  const traversal=window.FishingAquariumTraversal;
+  const root=new URL('../assets/pixel/',document.currentScript.src);
+  const images=new Map();
+  const ready=Promise.all([...traversal.boundaries,...traversal.passages].map(id=>new Promise(resolve=>{
+    const img=new Image();
+    img.onload=()=>{images.set(id,img);resolve();};
+    img.onerror=resolve;
+    img.src=new URL('terrain-'+id+'.png',root);
+  })));
+  const fallback={cliff:'#777160','stone-wall':'#9a9991','forest-edge':'#486c42',
+    'bridge-wood':'#a37e54','bridge-stone':'#8b9390','cliff-stairs':'#aa9d82'};
+  function base(ctx,id,x,y){
+    ctx.fillStyle=fallback[id];ctx.fillRect(x,y,32,32);
+    if(images.has(id))ctx.drawImage(images.get(id),x,y,32,32);
+  }
+
+  function boundary(ctx,terrain,type,tx,ty,x,y){
+    base(ctx,type,x,y);
+    const same=(dx,dy)=>terrain[(tx+dx)+','+(ty+dy)]===type;
+    ctx.fillStyle='#192b2870';
+    if(!same(0,1))ctx.fillRect(x,y+28,32,4);
+    if(!same(1,0))ctx.fillRect(x+29,y,3,32);
+    ctx.fillStyle='#fff4c246';
+    if(!same(0,-1))ctx.fillRect(x,y,32,2);
+    if(!same(-1,0))ctx.fillRect(x,y,2,32);
+    for(const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]){
+      const side=same(dx,0),top=same(0,dy);
+      if(side&&top&&same(dx,dy)||side!==top)continue;
+      const px=x+(dx===1?28:0),py=y+(dy===1?28:0);
+      ctx.fillStyle=side&&top?'#17282085':'#25382b66';
+      ctx.fillRect(px,py,4,4);
+    }
+  }
+
+  function draw(ctx,scene,objects,grid,x=0,y=0,transformed=false,debug=false){
+    if(!scene)return;
+    const terrain=scene.terrain||{};
+    const transform=ctx.getTransform();
+    const left=transformed?-transform.e/transform.a:x,top=transformed?-transform.f/transform.d:y;
+    const width=ctx.canvas.width/(transformed?transform.a:1);
+    const height=ctx.canvas.height/(transformed?transform.d:1);
+    const drawPassages=objects.filter(o=>!o.removed&&traversal.passage(o.asset));
+    if(!scene.terrain&&!drawPassages.length&&!debug)return;
+    ctx.save();ctx.beginPath();ctx.rect(-x,-y,scene.width,scene.height);ctx.clip();
+    const firstX=Math.max(0,Math.floor(left/32)),firstY=Math.max(0,Math.floor(top/32));
+    const lastX=Math.min(Math.ceil(scene.width/32),Math.ceil((left+width)/32));
+    const lastY=Math.min(Math.ceil(scene.height/32),Math.ceil((top+height)/32));
+    for(let ty=firstY;ty<lastY;ty++)for(let tx=firstX;tx<lastX;tx++){
+      const type=terrain[tx+','+ty],px=tx*32-x,py=ty*32-y;
+      if(type)boundary(ctx,terrain,type,tx,ty,px,py);
+    }
+    for(const o of drawPassages){
+      const invalid=grid.errors.has(o.id);
+      ctx.save();
+      if(invalid)ctx.globalAlpha=.48;
+      for(const [tx,ty] of traversal.passageCells(o)){
+        if(tx<firstX||tx>=lastX||ty<firstY||ty>=lastY)continue;
+        ctx.save();ctx.translate(tx*32-x+16,ty*32-y+16);
+        const vertical=o.direction==='vertical';
+        if(vertical!==(o.asset==='cliff-stairs'))ctx.rotate(Math.PI/2);
+        base(ctx,o.asset,-16,-16);ctx.restore();
+      }
+      ctx.restore();
+      if(invalid&&transformed){
+        ctx.strokeStyle='#ff756b';ctx.strokeRect(o.x-x,o.y-y,o.w,o.h);
+      }
+    }
+    if(debug)for(let ty=firstY;ty<lastY;ty++)for(let tx=firstX;tx<lastX;tx++){
+      ctx.fillStyle=grid.blocked(tx,ty)?'#df565766':'#5dd88748';
+      ctx.fillRect(tx*32-x,ty*32-y,32,32);
+    }
+    ctx.restore();
+  }
+
+  window.FishingAquariumTerrainArt=Object.freeze({draw,ready});
+})();

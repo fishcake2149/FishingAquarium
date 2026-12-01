@@ -3,6 +3,8 @@
   const $=id=>document.getElementById(id);
   const map=window.FishingAquariumMap;
   const water=window.FishingAquariumWater;
+  const traversal=window.FishingAquariumTraversal;
+  const terrainArt=window.FishingAquariumTerrainArt;
   const labels={tree:'꽃나무',pine:'침엽수',rock:'바위',shop:'상점',aquarium:'아쿠아리움',tank:'대형 수조','small-tank':'소형 수조',flower:'꽃',bench:'벤치',plant:'화분',grass:'잔디',dirt:'흙길',stone:'돌길',water:'물',wall:'벽',floor:'바닥',exit:'출입구'};
   const colors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
   const frames={tree:[110,125],pine:[84,120],rock:[48,36],shop:[288,224],aquarium:[384,256],tank:[240,120],'small-tank':[64,48]};
@@ -16,7 +18,7 @@
   const artUrl=id=>'../prototype/v3/assets/pixel/'+id+'.png';
   const isOutside=()=>scene==='village'&&!houseId;
   const visible=item=>item.area==='both'||item.area===(isOutside()?'outside':'inside');
-  const tileAllowed=kind=>isOutside()||!['near','mid','far'].includes(kind);
+  const tileAllowed=kind=>isOutside()||(!['near','mid','far'].includes(kind)&&!traversal.boundary(kind));
   function resetTileOptions(){
     for(const option of $('tileKind').options)option.disabled=!tileAllowed(option.value);
     if(!tileAllowed($('tileKind').value))$('tileKind').value='ceramic';
@@ -28,6 +30,12 @@
       tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
     }
     const activeCategory=categories.find(([id])=>id===category);
+    $('terrainControls').hidden=!(isOutside()&&(category==='terrain'||traversal.passage(asset)||traversal.boundary($('tileKind').value)));
+    const kind=asset||$('tileKind').value;
+    $('terrainInfo').textContent=traversal.passage(kind)
+      ? '선택: '+labels[kind]+' · 해당 지형을 클릭하면 통로 길이를 자동으로 맞춥니다.'
+      : '선택: '+(labels[kind]||kind)+(traversal.boundary(kind)||['near','mid','far'].includes(kind)?' · 통행 차단.':' · 바닥 통행 가능.')
+        +' 디버그 색상은 녹색이 통행, 붉은색이 차단입니다.';
     $('palette').setAttribute('aria-labelledby','category-'+category);
     const items=(query?entries:activeCategory[2]).filter(item=>visible(item)&&(!query||(item.label+' '+item.id).toLowerCase().includes(query)));
     $('palette').replaceChildren(...items.map(item=>{
@@ -40,6 +48,7 @@
           tool('path');say('주민을 선택한 뒤 이동 경유점을 클릭하세요.');
         }else{
           tool('place');$('tileTool').value='';asset=item.id;
+          if(traversal.passage(asset))$('passageDirection').value=asset==='cliff-stairs'?'vertical':'horizontal';
           say(item.label+' · 맵에서 설치할 위치를 클릭하세요.');
         }
         renderPalette();
@@ -115,14 +124,30 @@
       const title=document.createElement('p');title.textContent=selection.length>1?selection.length+'개 선택':o.id;panel.append(title);
       const fields=document.createElement('div');fields.className='fields';panel.append(fields);
       for(const [key,label] of [['x','X'],['y','Y'],['w','너비'],['h','높이'],['depth','렌더 기준점 Y 오프셋']]){
-        fields.append(field(label,o[key],value=>change(()=>put({...o,[key]:value})),key==='w'||key==='h'?1:undefined));
+        const sizeField=key==='w'||key==='h';
+        fields.append(field(label,o[key],value=>change(()=>put(sizeField
+          ?traversal.resize(o,key==='w'?value:o.w,key==='h'?value:o.h):{...o,[key]:value})),sizeField?1:undefined));
       }
-      const enable=document.createElement('label'), check=document.createElement('input');
-      check.type='checkbox';check.checked=!!o.collision;
-      check.onchange=()=>change(()=>put({...o,collision:check.checked?{x:0,y:0,w:o.w,h:o.h}:null}));
-      enable.append(check,' 충돌 사용');panel.append(enable);
-      if(o.collision) for(const [key,label] of [['x','충돌 X'],['y','충돌 Y'],['w','충돌 너비'],['h','충돌 높이']]){
-        fields.append(field(label,o.collision[key],value=>change(()=>put({...o,collision:{...o.collision,[key]:value}})),key==='w'||key==='h'?1:undefined));
+      if(traversal.passage(o.asset)){
+        const text=document.createElement('p');
+        text.textContent=(o.direction==='vertical'?'세로':'가로')+' 통로 · '+(compileGrid(list).errors.get(o.id)||'양쪽 진입 지점 연결');
+        panel.append(text);
+      }else{
+        const enable=document.createElement('label'), check=document.createElement('input');
+        check.type='checkbox';check.checked=!!o.collision;
+        check.onchange=()=>change(()=>put({...o,collision:check.checked?{x:0,y:0,w:o.w,h:o.h}:null}));
+        enable.append(check,' 충돌 사용');panel.append(enable);
+        if(o.collision){
+          const modeLabel=document.createElement('label'), sync=document.createElement('select');
+          sync.setAttribute('aria-label','충돌 크기 모드');
+          sync.add(new Option('자동 동기화','auto'));sync.add(new Option('수동','manual'));
+          sync.value=traversal.collisionMode(o);
+          sync.onchange=()=>change(()=>put({...o,collisionMode:sync.value}));
+          modeLabel.append('충돌 크기 모드 ',sync);panel.append(modeLabel);
+        }
+        if(o.collision) for(const [key,label] of [['x','충돌 X'],['y','충돌 Y'],['w','충돌 너비'],['h','충돌 높이']]){
+          fields.append(field(label,o.collision[key],value=>change(()=>put({...o,collisionMode:'manual',collision:{...o.collision,[key]:value}})),key==='w'||key==='h'?1:undefined));
+        }
       }
       if(o.id.startsWith('npc:')){
         panel.append(button('마지막 경유점 삭제',()=>change(()=>put({...o,path:o.path.slice(0,-1)}))));
@@ -139,15 +164,41 @@
     $('warnings').replaceChildren(...warnings(list).map(value=>{const li=document.createElement('li');li.textContent=value;return li;}));
     draw();
   }
+  function originalPond(list){
+    if(!isOutside()||current().blank||current().hidePond)return null;
+    const p=list.find(o=>o.id==='fixture:pond');
+    return p?{cx:p.x+p.w/2,cy:p.y+p.h/2,rx:p.w/2,ry:p.h/2}:null;
+  }
+  function traversalFallback(list){
+    const pond=originalPond(list);
+    return (tx,ty)=>{
+      const x=tx*32+16,y=ty*32+16;
+      if(!current().blank&&!baseline.terrain.landAt(x,y))return 'outside';
+      return pond?map.pondDepth(pond,x,y):null;
+    };
+  }
+  function compileGrid(list){
+    const pond=originalPond(list),tiles=current().tiles;
+    return traversal.compile(current(),list,{
+      fallback:traversalFallback(list),
+      waterAt:(x,y)=>{
+        const tile=tiles?.[Math.floor(x/32)+','+Math.floor(y/32)];
+        return tile?['near','mid','far'].includes(tile):!!pond&&map.pondDistance(pond,x,y)<1.018;
+      },
+      occupied:(x,y)=>list.some(o=>traversal.obstacleIntersects(o,x,y))
+    });
+  }
   function warnings(list){
     const notes=[], blockers=list.map(collision).filter(Boolean);
+    const grid=isOutside()?compileGrid(list):null;
+    if(grid)for(const [id,message] of grid.errors)notes.push(name(list.find(o=>o.id===id))+' · '+message);
     if(current().blank)for(const id of map.required)if(!list.some(o=>o.id===id))notes.push('필수 배치 누락 · '+id);
     for(const o of list){
       if(o.x+o.w>current().width||o.y+o.h>current().height)notes.push(name(o)+' · 맵 경계 밖');
-      if(o.id==='spawn:player'&&blockers.some(c=>contains(c,o)))notes.push('플레이어 시작점이 충돌 영역에 있습니다.');
+      if(o.id==='spawn:player'&&(blockers.some(c=>contains(c,o))||grid?.blocked(Math.floor(o.x/32),Math.floor(o.y/32))))notes.push('플레이어 시작점이 충돌 영역에 있습니다.');
       if(o.asset==='exit'||o.id==='building:aquarium'||o.id==='building:shop'||o.id==='fixture:tank'){
         const anchors=[.2,.5,.8].map(t=>({x:o.x+o.w*t,y:o.y+o.h+18}));
-        if(anchors.every(p=>p.y>current().height||blockers.some(c=>contains(c,p))))notes.push(name(o)+' · 앞쪽 접근 공간을 확인하세요.');
+        if(anchors.every(p=>p.y>current().height||grid?.blocked(Math.floor(p.x/32),Math.floor(p.y/32))||blockers.some(c=>contains(c,p))))notes.push(name(o)+' · 앞쪽 접근 공간을 확인하세요.');
       }
     }
     if(current().blank){
@@ -156,13 +207,12 @@
         const cols=Math.floor(current().width/32),rows=Math.floor(current().height/32);
         const startX=Math.floor(spawn.x/32),startY=Math.floor(spawn.y/32);
         const walkable=(x,y)=>x>=0&&y>=0&&x<cols&&y<rows&&
-          !['near','mid','far'].includes(current().tiles?.[x+','+y])&&
-          !blockers.some(c=>contains(c,{x:x*32+16,y:y*32+16}));
+          !grid?.blocked(x,y);
         const reached=new Set(),queue=[];
-        const visit=(x,y)=>{const key=x+','+y;if(!reached.has(key)&&walkable(x,y)){reached.add(key);queue.push([x,y]);}};
+        const visit=(x,y,fromX=x,fromY=y)=>{const key=x+','+y;if(!reached.has(key)&&walkable(x,y)&&(!grid||grid.canStep(fromX,fromY,x,y))){reached.add(key);queue.push([x,y]);}};
         visit(startX,startY);
         for(let i=0;i<queue.length;i++){
-          const [x,y]=queue[i];visit(x-1,y);visit(x+1,y);visit(x,y-1);visit(x,y+1);
+          const [x,y]=queue[i];visit(x-1,y,x,y);visit(x+1,y,x,y);visit(x,y-1,x,y);visit(x,y+1,x,y);
         }
         for(const o of list.filter(o=>o.id==='building:aquarium'||o.id==='building:shop'||o.room)){
           const x=Math.floor((o.x+o.w/2)/32),y=Math.floor((o.y+o.h+16)/32);
@@ -187,7 +237,7 @@
     ctx.imageSmoothingEnabled=false;
     const area=current(), ground=isOutside()?'grass':scene==='aquarium'&&!houseId?'ceramic':'wood';
     map.drawFloor(ctx,ground,{x:0,y:0,w:area.width,h:area.height},0,0,false);
-    let legacyPond=null;
+    const list=objects(), legacyPond=originalPond(list);
     if(scene==='village'&&!houseId&&!current().blank){
       const terrain=baseline.terrain;
       ctx.fillStyle='#284e3a';ctx.fillRect(0,0,current().width,current().height);
@@ -199,13 +249,10 @@
         ctx.fillStyle=color;
         for(const key of keys){const [x,y]=key.split(',').map(Number);ctx.fillRect(x*32,y*32,32,32);}
       }
-      const pond=objects().find(o=>o.id==='fixture:pond');
-      if(pond&&!current().hidePond){
-        legacyPond={cx:pond.x+pond.w/2,cy:pond.y+pond.h/2,rx:pond.w/2,ry:pond.h/2};
-        water.drawLegacy(ctx,legacyPond,0,0,null,false);
-      }
+      if(legacyPond)water.drawLegacy(ctx,legacyPond,0,0,null,false);
     }
-    map.drawTiles(ctx,current(),0,0,isOutside()&&current().blank?'grass':undefined,false,null,legacyPond);
+    map.drawTiles(ctx,area,0,0,isOutside()&&area.blank?'grass':undefined,false,null,legacyPond);
+    if(isOutside())terrainArt.draw(ctx,area,list,compileGrid(list),0,0,true,$('showTraversal').checked);
     if(houseId&&!objects().some(o=>o.asset==='exit')){ctx.fillStyle='#6a4830';ctx.fillRect(current().width/2-24,current().height-48,48,24);}
     if(view.scale>=.3){
       ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
@@ -213,14 +260,14 @@
       for(let y=0;y<=current().height;y+=32){ctx.moveTo(0,y);ctx.lineTo(current().width,y);}
       ctx.stroke();
     }
-    for(const o of objects().sort(order)){
-      const img=images.get(o.id)||images.get(o.asset);
+    for(const o of list.sort(order)){
+      const img=traversal.passage(o.asset)?null:images.get(o.id)||images.get(o.asset);
       if(img?.complete&&img.naturalWidth){
         const sprite=o.id.startsWith('npc:')||o.id==='spawn:player';
         if(sprite)ctx.drawImage(img,0,0,img.naturalWidth/4,img.naturalHeight/4,o.x,o.y,o.w,o.h);
         else ctx.drawImage(img,o.x,o.y,o.w,o.h);
       }
-      else if(o.id!=='fixture:pond'){ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
+      else if(o.id!=='fixture:pond'&&!traversal.passage(o.asset)){ctx.fillStyle=colors[o.asset]||(o.id.startsWith('npc:')?'#cf9d70':'#90644d');ctx.fillRect(o.x,o.y,o.w,o.h);}
       const c=collision(o);
       if(c&&$('showHit').checked){ctx.strokeStyle='#ff966b';ctx.lineWidth=1/view.scale;ctx.strokeRect(c.x,c.y,c.w,c.h);}
       if($('showZones').checked&&/^(building:|fixture:(tank|desk|exit)$)/.test(o.id)){
@@ -249,7 +296,8 @@
   function tool(next){mode=next;asset=null;$('tileTool').value='';for(const id of ['select','hit','path'])$(id).classList.toggle('primary',id===next);}
   for(const id of ['select','hit','path'])$(id).onclick=()=>{tool(id);renderPalette();draw();};
   function paint(a,b,kind){
-    const tiles=current().tiles??={};
+    const layer=kind?traversal.boundary(kind):drag?.terrainLayer;
+    const tiles=layer?(current().terrain??={}):(current().tiles??={});
     const loX=Math.max(0,Math.floor(Math.min(a.x,b.x)/32)),loY=Math.max(0,Math.floor(Math.min(a.y,b.y)/32));
     const hiX=Math.min(Math.ceil(current().width/32)-1,Math.floor(Math.max(a.x,b.x)/32));
     const hiY=Math.min(Math.ceil(current().height/32)-1,Math.floor(Math.max(a.y,b.y)/32));
@@ -268,11 +316,21 @@
     if(e.button!==0)return;
     if($('tileTool').value){
       const method=$('tileTool').value;
-      drag={type:'tiles',method,kind:method==='erase'?null:$('tileKind').value,p,last:p,previous:clone(draft),moved:true};
+      drag={type:'tiles',method,terrainLayer:traversal.boundary($('tileKind').value),kind:method==='erase'?null:$('tileKind').value,p,last:p,previous:clone(draft),moved:true};
       if(method==='rect')paint(p,p,drag.kind);else dab(p);
       canvas.setPointerCapture(e.pointerId);draw();return;
     }
     if(asset){
+      if(traversal.passage(asset)){
+        const list=objects();
+        const span=traversal.span(current(),asset,$('passageDirection').value,Math.floor(p.x/32),Math.floor(p.y/32),traversalFallback(list));
+        if(!span){say('선택한 통로에 맞는 물 또는 절벽 타일을 클릭하세요.');return;}
+        const id=freshId(),o={id,asset,...span,depth:0,collision:null,path:[]};
+        const grid=compileGrid([...list,o]);
+        if(grid.errors.has(id)){say(grid.errors.get(id));return;}
+        change(()=>put(o));choose(id,false);tool('select');renderPalette();
+        say('통로가 양쪽 진입 지점에 연결됐습니다.');return;
+      }
       if(houseId&&(asset.includes(':')||map.houses.includes(asset))){say('주택 내부에는 가구 또는 장식물을 설치하세요.');return;}
       if(asset.includes(':')){
         const template=baseline.scenes.village.objects.find(o=>o.id===asset);
@@ -282,7 +340,7 @@
       const id=freshId(),[w,h]=(frames[asset]||[32,32]).map(value=>$('snap').checked?Math.max(32,snap(value)):value);
       const solid=map.houses.includes(asset)||['wall','bed','desk','chair','table','shelf','kitchen','cabinet','tank','small-tank'].includes(asset);
       const collision=solid?{x:0,y:0,w,h}:asset==='bus'||asset==='bus-stop'?{x:4,y:h*.5,w:w-8,h:h*.45}:null;
-      change(()=>put({id,asset,...start,w,h,depth:0,collision,path:[],...(map.houses.includes(asset)?{room:{width:384,height:320,objects:[]}}:{})}));
+      change(()=>put({id,asset,...start,w,h,depth:0,collision,path:[],...(map.houses.includes(asset)?{collisionMode:'auto',room:{width:384,height:320,objects:[]}}:{})}));
       choose(id,false);tool('select');renderPalette();return;
     }
     if(mode==='path'&&o?.id.startsWith('npc:')){change(()=>put({...o,path:[...o.path,start]}));return;}
@@ -317,12 +375,12 @@
     const dx=p.x-drag.p.x,dy=p.y-drag.p.y;
     for(const o of drag.items){
       if(drag.type==='move')put({...o,...point({x:o.x+dx,y:o.y+dy})});
-      if(drag.type==='size')put({...o,w:Math.max(1,snap(o.w+dx)),h:Math.max(1,snap(o.h+dy))});
-      if(drag.type==='hit-size')put({...o,collision:{...o.collision,w:Math.max(1,snap(o.collision.w+dx)),h:Math.max(1,snap(o.collision.h+dy))}});
-      if(drag.type==='hit-move')put({...o,collision:{...o.collision,x:snap(o.collision.x+dx),y:snap(o.collision.y+dy)}});
+      if(drag.type==='size')put(traversal.resize(o,Math.max(1,snap(o.w+dx)),Math.max(1,snap(o.h+dy))));
+      if(drag.type==='hit-size')put({...o,collisionMode:'manual',collision:{...o.collision,w:Math.max(1,snap(o.collision.w+dx)),h:Math.max(1,snap(o.collision.h+dy))}});
+      if(drag.type==='hit-move')put({...o,collisionMode:'manual',collision:{...o.collision,x:snap(o.collision.x+dx),y:snap(o.collision.y+dy)}});
       if(drag.type==='hit-new'){
         const end=point(p);
-        put({...o,collision:{x:Math.min(drag.start.x,end.x)-o.x,y:Math.min(drag.start.y,end.y)-o.y,w:Math.max(1,Math.abs(drag.start.x-end.x)),h:Math.max(1,Math.abs(drag.start.y-end.y))}});
+        put({...o,collisionMode:'manual',collision:{x:Math.min(drag.start.x,end.x)-o.x,y:Math.min(drag.start.y,end.y)-o.y,w:Math.max(1,Math.abs(drag.start.x-end.x)),h:Math.max(1,Math.abs(drag.start.y-end.y))}});
       }
     }
     draw();
@@ -357,11 +415,30 @@
     $('scene').value='village';$('scene').onchange();
   };
   $('newMap').onclick=()=>resetVillage(true);$('preset').onclick=()=>resetVillage(false);
-  $('village6').onclick=()=>{
-    if(!draft||!confirm('6단계 마을 프리셋을 작업창에 열까요? 실행 취소로 돌아갈 수 있습니다.'))return;
-    change(()=>{draft=map.validate(map.villagePreset());houseId=null;selected.clear();});
-    $('scene').value='village';$('scene').onchange();say('6단계 마을 프리셋을 열었습니다.');
+  function loadPreset(factory,label){
+    if(!draft||!confirm(label+' 프리셋을 작업창에 열까요? 실행 취소로 돌아갈 수 있습니다.'))return;
+    change(()=>{draft=map.validate(factory());houseId=null;selected.clear();});
+    $('scene').value='village';$('scene').onchange();say(label+' 프리셋을 열었습니다.');
+  }
+  $('village6').onclick=()=>loadPreset(map.villagePreset,'6단계 마을');
+  $('traversalPreset').onclick=()=>loadPreset(map.traversalPreset,'지형 예제');
+  $('makeBorder').onclick=()=>{
+    if(!isOutside())return;
+    const area=current(),cells=traversal.perimeter(area),list=objects();
+    const overlaps=(o,x,y)=>o.x<(x+1)*32&&o.x+o.w>x*32&&o.y<(y+1)*32&&o.y+o.h>y*32;
+    const kind=$('borderKind').value;
+    const conflicts=cells.some(([x,y])=>{
+      const key=x+','+y;
+      return area.tiles?.[key]||(area.terrain?.[key]&&area.terrain[key]!==kind)||list.some(o=>overlaps(o,x,y));
+    });
+    if(conflicts&&!confirm('외곽이 기존 바닥 또는 배치물과 겹칩니다. 오브젝트를 보존한 채 경계를 그릴까요?'))return;
+    change(()=>{
+      const terrain=area.terrain??={};
+      for(const [x,y] of cells)terrain[x+','+y]=kind;
+    });
+    say('맵 외곽을 만들었습니다. 지형 지우개로 수정하거나 실행 취소할 수 있습니다.');
   };
+  $('showTraversal').onchange=draw;
   $('pondToggle').onclick=()=>{if(scene==='village')change(()=>{current().hidePond=!current().hidePond;});};
   for(const [id,key] of [['cols','width'],['rows','height']])$(id).onchange=()=>change(()=>{current()[key]=Math.round($(id).valueAsNumber)*32;});
   $('scene').onchange=()=>{scene=$('scene').value;houseId=null;selected.clear();tool('select');refresh();fit();};
@@ -407,7 +484,7 @@
       if(index<0||next==null)return;
       e.preventDefault();tabs[next].click();tabs[next].focus();
     };
-    Promise.all([map.tilesReady,water.ready]).then(draw);
+    Promise.all([map.tilesReady,water.ready,terrainArt.ready]).then(draw);
     refresh();fit();
   }
   $('catalog').addEventListener('load',init);
