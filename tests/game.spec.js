@@ -316,11 +316,13 @@ test('실제 게임에서 임시 PNG를 로드하고 아쿠아리움에 입장�
   await testInfo.attach('aquarium', {path, contentType:'image/png'});
   await canvas.click({position:{x:420,y:300}});
   await expect(page.locator('#modalContent')).toContainText('메인 수조');
-  await page.locator('[data-action="tankAdd"][data-id="minnow"]').click();
+  await page.locator('[data-position="0"]').click();
+  await page.getByRole('button',{name:'선택 슬롯에서 전시'}).click();
   let saved=await readSave(page);
   expect(saved.inventory.fish.minnow).toBe(1);
   expect(saved.aquarium.displayed.minnow).toBe(1);
-  await page.locator('[data-action="tankRemove"][data-id="minnow"]').click();
+  await page.locator('[data-tank-fish="minnow"]').click();
+  await page.getByRole('button',{name:'가방으로 회수'}).click();
   saved=await readSave(page);
   expect(saved.inventory.fish.minnow).toBe(2);
   expect(saved.aquarium.displayed.minnow).toBeUndefined();
@@ -733,7 +735,8 @@ test('6.5단계 튜토리얼을 브루노 대화부터 낚시와 전시까지 �
   await walk('y',471);
   await walk('x',356);
   await clickWorld(page,356,398);
-  await page.locator('[data-action="tankAdd"]').first().click();
+  await page.locator('[data-position="0"]').click();
+  await page.getByRole('button',{name:'선택 슬롯에서 전시'}).click();
   await page.locator('#modalClose').click();
   await expect(page.locator('#questTitle')).toHaveText('작은 재개장');
   await page.reload();
@@ -1512,4 +1515,137 @@ test('작은 창에서 상점에 접근하고 저장 오류가 나면 구매를 
   await expect(shop.locator('[data-position="0"]')).toHaveAccessibleName(/비어 있음/);
   await page.keyboard.press('Escape');
   await expect(page.locator('#modalLayer')).toBeHidden();
+});
+
+async function clickTankFixture(page,x=520,y=360){
+  await page.waitForFunction(()=>window.FishingAquariumDebug.camera().y>100);
+  await clickWorld(page,x,y);
+}
+
+async function openTankFixture(page,{slots,displayed={},capacity=10,placed=[]}){
+  await page.addInitScript(({key,slots,displayed,capacity,placed})=>{
+    Math.random=()=>0;
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,scene:'aquarium',player:{x:520,y:465,dir:'up'},absoluteMinutes:540,
+      inventory:{capacity:slots.length,slots},story:{firstTankRepaired:true,stage:2},
+      aquarium:{displayed,mainTankCapacity:capacity,ticketPrice:5},placed
+    }));
+  },{key:SAVE_KEY,slots,displayed,capacity,placed});
+  await page.goto('/prototype/v3/');
+  await page.evaluate(()=>window.FishingAquariumArt.ready);
+  await clickTankFixture(page);
+  await expect(page.locator('.tank-workspace')).toBeVisible();
+}
+
+test('가방과 메인 수조에서 드래그하고 키보드로 명시적 수량을 전시한다',async({page},testInfo)=>{
+  await openTankFixture(page,{slots:[shopStack('fish','minnow',5),null,shopStack('fish','carp',2),null,null,null,null,null,null]});
+  const bag=i=>page.locator(`[data-position="${i}"]`);
+  const fish=page.locator('[data-tank-fish="minnow"]');
+  const water=page.locator('[data-tank-drop]');
+  const display=page.getByRole('button',{name:'선택 슬롯에서 전시'});
+  await page.screenshot({path:testInfo.outputPath('tank-and-bag.png')});
+  await bag(0).dragTo(water);
+  await expect(fish).toContainText('×1');
+  expect((await readSave(page)).inventory.slots[0].q).toBe(4);
+  await page.screenshot({path:testInfo.outputPath('fish-displayed.png')});
+  await page.reload();
+  await clickTankFixture(page);
+  await expect(fish).toContainText('×1');
+  await bag(0).focus();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('이동 수량').fill('2');
+  await display.focus();
+  await page.keyboard.press('Enter');
+  await expect(fish).toContainText('×3');
+  expect((await readSave(page)).inventory.slots[0].q).toBe(2);
+  await expect(display).toBeDisabled();
+  await fish.dragTo(bag(2));
+  await expect(page.locator('.tank-message')).toContainText('같은 생물');
+  await fish.dragTo(bag(0));
+  await expect(fish).toContainText('×2');
+  await fish.dragTo(bag(1));
+  await expect(bag(1)).toHaveAccessibleName(/피라미 ×1/);
+  expect((await readSave(page)).inventory.slots[0].q).toBe(3);
+  await page.screenshot({path:testInfo.outputPath('fish-recovered.png')});
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(3300);
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(page.locator('#modalContent')).toContainText('방문 1명');
+  await expect(page.locator('#modalContent')).toContainText('정산 대기 5G');
+  await page.reload();
+  await clickTankFixture(page);
+  await expect(fish).toContainText('×1');
+  await expect(bag(1)).toHaveAccessibleName(/피라미 ×1/);
+});
+
+test('만석과 잠금, 취소된 드래그가 생물을 보존한다',async({page},testInfo)=>{
+  await openTankFixture(page,{slots:[shopStack('fish','minnow',2,true),shopStack('fish','carp',2)],
+    displayed:{crucian:2},capacity:2});
+  const bag=i=>page.locator(`[data-position="${i}"]`);
+  const water=page.locator('[data-tank-drop]');
+  const fish=page.locator('[data-tank-fish="crucian"]');
+  const message=page.locator('.tank-message');
+  await bag(0).dragTo(water);
+  await expect(message).toContainText('잠긴 스택');
+  await page.screenshot({path:testInfo.outputPath('locked-and-full.png')});
+  await bag(1).dragTo(water);
+  await expect(message).toContainText('수조의 빈 자리');
+  await fish.click();
+  await expect(page.getByRole('button',{name:'가방으로 회수'})).toBeDisabled();
+  await expect(page.locator('[data-tank-controls]')).toContainText('가방의 빈 자리');
+  const before=await readSave(page);
+  await bag(1).dispatchEvent('dragstart',{dataTransfer:await page.evaluateHandle(()=>new DataTransfer())});
+  await page.keyboard.press('Escape');
+  await clickTankFixture(page);
+  await water.dispatchEvent('drop',{dataTransfer:await page.evaluateHandle(()=>new DataTransfer())});
+  expect((await readSave(page)).aquarium.displayed).toEqual(before.aquarium.displayed);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await clickTankFixture(page);
+  await expect(fish).toContainText('×2');
+  expect((await readSave(page)).inventory.fish).toEqual({minnow:2,carp:2});
+});
+
+test('소형 수조 저장 실패는 양쪽을 보존하고 회수한 생물은 상점에서 한 번 판매된다',async({page})=>{
+  await openTankFixture(page,{slots:[null,null,null],displayed:{carp:2},
+    placed:[{uid:'small-a',type:'smallTank',tx:16,ty:16,rot:0,fish:{minnow:2}},{uid:'small-b',type:'smallTank',tx:19,ty:16,rot:0,fish:{carp:1}}]});
+  await page.keyboard.press('Escape');
+  await clickTankFixture(page,535,527);
+  await expect(page.locator('.tank-panel')).toContainText('소형 수조');
+  const fish=page.locator('[data-tank-fish="minnow"]');
+  const slot=page.locator('[data-position="0"]');
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name===key)throw new DOMException('Test quota','QuotaExceededError');
+      return write.call(this,name,value);
+    };
+  },SAVE_KEY);
+  await fish.dragTo(slot);
+  await expect(page.locator('.tank-message')).toContainText('저장에 실패');
+  await expect(fish).toContainText('×2');
+  await expect(slot).toHaveAccessibleName(/비어 있음/);
+  await page.reload();
+  await clickTankFixture(page,535,527);
+  await fish.dragTo(slot);
+  await expect(fish).toContainText('×1');
+  await expect(slot).toContainText('×1');
+  const saved=await readSave(page);
+  expect(saved.placed.find(item=>item.uid==='small-a').fish).toEqual({minnow:1});
+  expect(saved.placed.find(item=>item.uid==='small-b').fish).toEqual({carp:1});
+  expect(saved.aquarium.displayed).toEqual({carp:2});
+  await page.addInitScript(key=>{
+    const state=JSON.parse(localStorage.getItem(key));
+    state.scene='shop';state.player={x:544,y:320,dir:'up'};
+    localStorage.setItem(key,JSON.stringify(state));
+  },SAVE_KEY);
+  await page.reload();
+  await clickWorld(page,544,256);
+  await page.getByRole('button',{name:'생물 판매'}).click();
+  await page.getByRole('button',{name:'전체 판매'}).click();
+  await page.getByRole('button',{name:'판매 확정'}).click();
+  const sold=await readSave(page);
+  expect(sold.money).toBe(10);
+  expect(sold.inventory.fish).toEqual({});
+  expect(sold.placed.find(item=>item.uid==='small-a').fish).toEqual({minnow:1});
 });

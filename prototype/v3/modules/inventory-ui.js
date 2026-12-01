@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  function createInventoryUI({container,getState,show,change,resolve,catalog,iconPath,escape,showShop,offerSale,isSellable}){
+  function createInventoryUI({container,getState,show,change,resolve,catalog,iconPath,escape,showShop,offerSale,isSellable,showTank,tankDrag}){
     let selected=null,dragFrom=null,moveFrom=null,view='inventory',message='';
     const entryAt=(state,pos)=>Number.isInteger(pos)?state.inventory.slots[pos]:
       state.equipment[pos]?{kind:pos,id:state.equipment[pos],q:1}:null;
@@ -32,7 +32,7 @@
       const entry=entryAt(state,selected);
       const bait=state.equipment.bait;
       const title=view==='equipment'?'낚시 장비':`가방 · ${slots.filter(Boolean).length}/${slots.length}칸`;
-      const present=view==='shop'&&!pending?showShop:show;
+      const present=pending?show:view==='shop'?showShop:view==='tank'?showTank:show;
       present(pending?'pendingCatch':view,`
         <section class="inventory-workspace">
           <h2 class="panel-title">${pending?'포획 보류 · 가방이 가득 찼습니다':title}</h2>
@@ -62,7 +62,7 @@
               ${entry&&state.shopNew?.includes(entry.id)?'<button type="button" data-bag-action="seen">NEW 확인</button>':''}`}
           </div>
           <p class="bag-message" role="status">${escape(message|| (pending?'잠긴 아이템과 장착 장비는 버릴 수 없습니다.':'드래그하거나, 슬롯을 선택한 뒤 ‘선택 슬롯 옮기기’를 누르세요.'))}</p>
-        </section>`);
+        </section>`,selected);
       if(focus!==undefined)container.querySelector(`[data-position="${focus}"]`)?.focus({preventScroll:true});
     }
     function open(kind){
@@ -114,7 +114,8 @@
     container.addEventListener('focusin',describe);
     container.addEventListener('dragstart',e=>{
       const tile=e.target.closest('[data-position][draggable="true"]');
-      if(!tile||getState().pendingCatch)return;
+      if(getState().pendingCatch)return;
+      if(!tile){if(view==='tank')tankDrag().start(e);return;}
       dragFrom=key(tile.dataset.position);
       e.dataTransfer.setData('text/plain',String(dragFrom));
       e.dataTransfer.effectAllowed='move';
@@ -126,7 +127,9 @@
     });
     container.addEventListener('dragover',e=>{
       const slot=e.target.closest('[data-position]');
-      if(!slot||dragFrom===null||getState().pendingCatch)return;
+      if(getState().pendingCatch)return;
+      if(view==='tank'&&tankDrag().over(e,dragFrom,slot?key(slot.dataset.position):null))return;
+      if(!slot||dragFrom===null)return;
       e.preventDefault();
       e.dataTransfer.dropEffect='move';
       for(const tile of container.querySelectorAll('.drop-target'))tile.classList.remove('drop-target','drop-invalid');
@@ -139,16 +142,20 @@
     });
     container.addEventListener('drop',e=>{
       const tile=e.target.closest('[data-position]');
-      if(!tile||dragFrom===null||getState().pendingCatch)return;
+      if(getState().pendingCatch)return;
+      if(view==='tank'&&tankDrag().drop(e,dragFrom,tile?key(tile.dataset.position):null)){dragFrom=null;moveFrom=null;return;}
+      if(!tile||dragFrom===null)return;
       e.preventDefault();
       const from=dragFrom;dragFrom=null;
       transfer(from,key(tile.dataset.position));
     });
-    container.addEventListener('dragend',()=>{
+    function cancelDrag(){
+      if(view==='tank')tankDrag().cancel();
       dragFrom=null;
       for(const tile of container.querySelectorAll('.drag-source,.drop-target,.fit-target,.drop-invalid'))tile.classList.remove('drag-source','drop-target','fit-target','drop-invalid');
-    });
-    return {open,refresh:paint};
+    }
+    container.addEventListener('dragend',cancelDrag);
+    return {open,refresh:paint,cancelDrag,clearSelection:()=>{selected=null;moveFrom=null;}};
   }
 
   window.FishingAquariumInventoryUI={createInventoryUI};
