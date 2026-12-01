@@ -1746,3 +1746,139 @@ test('생물 그림이 로드되지 않아도 발견 이름과 상세 정보가 
   await specimen.click();
   await expect(poster.getByRole('region',{name:'생물 상세 정보'})).toContainText('피라미');
 });
+
+const aquariumRoomWidth=46*32;
+async function openRoomGame(page,{x=1330,y=544,money=1000,rooms,placed=[],extra={}}={}){
+  await page.addInitScript(({key,x,y,money,rooms,placed,extra})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,scene:'aquarium',player:{x,y,dir:'right'},money,absoluteMinutes:540,
+      story:{firstTankRepaired:true,stage:3},aquarium:{rooms,displayed:{minnow:2},totalVisitors:4},placed,
+      ...extra
+    }));
+  },{key:SAVE_KEY,x,y,money,rooms,placed,extra});
+  await page.goto('/prototype/v3/');
+  await expect(page.locator('#worldCanvas')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug?.viewport().scene)).toBe('aquarium');
+}
+async function openRoomPlan(page){
+  await page.locator('[data-panel="aquarium"]').click();
+  await page.getByRole('button',{name:'확장 관리'}).click();
+  const plan=page.locator('.room-workspace');
+  await expect(plan).toBeVisible();
+  return plan;
+}
+async function buyRoom(plan,x,y){
+  await plan.getByRole('button',{name:`${x}, ${y} 구매 위치`,exact:true}).click();
+  await plan.getByRole('button',{name:'구매 확인',exact:true}).click();
+  await plan.getByRole('button',{name:'구매 확정',exact:true}).evaluate(button=>{button.click();button.click();});
+  await expect(plan.getByRole('button',{name:`${x}, ${y} 보유한 방`,exact:true})).toBeVisible();
+}
+async function walkRoomAxis(page,key,axis,expected,sign){
+  await page.keyboard.down(key);
+  try{
+    await expect.poll(async()=>{
+      const pos=await page.evaluate(()=>window.FishingAquariumDebug.player());
+      return pos[axis]*sign;
+    },{timeout:15000,intervals:[30]}).toBeGreaterThan(expected*sign);
+  }finally{await page.keyboard.up(key);}
+}
+
+test('실제 방 구매와 2×2 통로 왕복, 카메라 클릭 및 새로고침',async({page},testInfo)=>{
+  test.setTimeout(45000);
+  const placed=[{uid:'stage80-original',type:'smallTank',tx:16,ty:16,rot:0,fish:{carp:2}}];
+  await openRoomGame(page,{placed});
+  await page.evaluate(()=>window.FishingAquariumArt.ready);
+  await page.waitForFunction(()=>window.FishingAquariumDebug.camera().x>175);
+  await page.screenshot({path:testInfo.outputPath('aquarium-before.png')});
+  let plan=await openRoomPlan(page);
+  await expect(plan).toContainText('보유 1개');
+  await expect(plan.getByRole('button',{name:'1, -1 구매 위치',exact:true})).toHaveCount(0);
+  await buyRoom(plan,1,0);
+  await expect(plan).toContainText('보유 골드 750G');
+  await page.keyboard.press('Escape');
+  await walkRoomAxis(page,'KeyD','x',1570,1);
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  await expect(page.locator('#sceneFade')).not.toHaveClass(/active/);
+  await page.screenshot({path:testInfo.outputPath('east-passage.png')});
+  plan=await openRoomPlan(page);
+  await buyRoom(plan,1,-1);
+  await buyRoom(plan,0,-1);
+  await expect(plan.locator('.room-link')).toHaveCount(8);
+  await page.screenshot({path:testInfo.outputPath('room-plan.png')});
+  await page.keyboard.press('Escape');
+  await walkRoomAxis(page,'KeyD','x',2358,1);
+  await walkRoomAxis(page,'KeyW','y',-100,-1);
+  await expect(page.locator('#locationText')).toContainText('방 (1, -1)');
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.camera().y)).toBeLessThan(-300);
+  await page.screenshot({path:testInfo.outputPath('north-passage.png')});
+  await page.reload();
+  await expect(page.locator('#locationText')).toContainText('방 (1, -1)');
+  expect((await readSave(page)).money).toBe(250);
+  expect((await readSave(page)).placed).toEqual(placed);
+  expect((await readSave(page)).aquarium.displayed).toEqual({minnow:2});
+  await walkRoomAxis(page,'KeyS','y',540,1);
+  await walkRoomAxis(page,'KeyA','x',605,-1);
+  const tank=page.locator('[data-tank-fish="carp"]');
+  await clickWorld(page,535,525);
+  await expect(tank).toContainText('×2');
+});
+
+test('760×480 확장 UI와 골드·가구·저장 실패 구매 차단',async({page},testInfo)=>{
+  await page.setViewportSize({width:760,height:480});
+  await openRoomGame(page,{money:250,placed:[{uid:'at-door',type:'plant',tx:42,ty:17,rot:0,fish:{}}]});
+  const plan=await openRoomPlan(page);
+  const east=plan.getByRole('button',{name:'1, 0 구매 위치',exact:true});
+  await east.focus();
+  await page.keyboard.press('Enter');
+  await expect(plan.getByText(/가구나 시설/)).toBeVisible();
+  await plan.getByRole('button',{name:'0, 1 구매 위치',exact:true}).click();
+  await plan.getByRole('button',{name:'구매 확인',exact:true}).click();
+  await page.screenshot({path:testInfo.outputPath('room-confirm-small.png')});
+  const original=await page.evaluateHandle(()=>Storage.prototype.setItem);
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name===key)throw new DOMException('test quota','QuotaExceededError');
+      return write.call(this,name,value);
+    };
+  },SAVE_KEY);
+  await plan.getByRole('button',{name:'구매 확정',exact:true}).click();
+  await expect(plan).toContainText('방과 골드가 그대로');
+  await expect(plan).toContainText('보유 1개');
+  await page.evaluate(write=>{Storage.prototype.setItem=write;},original);
+  await buyRoom(plan,0,1);
+  await plan.getByRole('button',{name:'0, 2 구매 위치',exact:true}).click();
+  await expect(plan.getByText('골드가 부족합니다.')).toBeVisible();
+  expect((await readSave(page)).aquarium.rooms).toHaveLength(2);
+  expect((await readSave(page)).placed[0].uid).toBe('at-door');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.canStand(1472,544))).toBe(false);
+});
+
+test('512개 확장 방에서도 가시 방만 그리며 음수 위치는 저장된다',async({page})=>{
+  const rooms=Array.from({length:512},(_,i)=>({x:-i,y:0}));
+  await openRoomGame(page,{rooms,x:-510*aquariumRoomWidth+720,y:540});
+  const debug=await page.evaluate(()=>({
+    visible:window.FishingAquariumDebug.visibleAquariumRooms(),camera:window.FishingAquariumDebug.camera(),
+    player:window.FishingAquariumDebug.player()
+  }));
+  expect(debug.visible).toBeGreaterThan(0);
+  expect(debug.visible).toBeLessThanOrEqual(4);
+  expect(debug.camera.x).toBeLessThan(0);
+  const frame=await page.evaluate(()=>new Promise(resolve=>{
+    const start=performance.now();
+    let count=0;
+    function step(){
+      if(++count===30)resolve(performance.now()-start);
+      else requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }));
+  test.info().annotations.push({type:'Chromium 30 frames',description:`${Math.round(frame)}ms, ${debug.visible}/512 rooms`});
+  expect(frame).toBeLessThan(6000);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug?.player().x)).toBe(debug.player.x);
+  const plan=await openRoomPlan(page);
+  await expect(plan).toContainText('보유 512개');
+  await expect(plan.locator('.room-cell')).toHaveCount(25);
+});

@@ -1,10 +1,11 @@
 (function exposeSaveSystem(root, factory) {
   const common = typeof module === 'object' && module.exports;
   const api = factory(common ? require('./inventory.js') : root.FishingAquariumInventory,
-    common ? require('./codex.js') : root.FishingAquariumCodex);
+    common ? require('./codex.js') : root.FishingAquariumCodex,
+    common ? require('./room-expansion.js') : root.FishingAquariumRooms);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.FishingAquariumSaveSystem = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule(inventoryApi,codexApi) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function createSaveSystemModule(inventoryApi,codexApi,roomApi) {
   'use strict';
 
   const SCENES = new Set(['village', 'aquarium', 'shop']);
@@ -43,6 +44,8 @@
     const bobberIds = new Set(Object.keys(bobbers));
     const buildIds = new Set(Object.keys(buildDefs));
 
+    const roomGeometry=roomApi.createGeometry(config.aquariumCols,config.aquariumRows);
+
     function normalize(source) {
       const report = { recovered: false, migrated: false, issues: [] };
       const d = defaultState();
@@ -53,6 +56,8 @@
       const hasSlots = Array.isArray(inventory.slots);
       const equipment = object(s.equipment);
       const aquarium = object(s.aquarium);
+      const roomList=roomGeometry.normalize(aquarium.rooms,issue=>report.issues.push(issue));
+      const bounds=roomGeometry.view(roomList).bounds;
       const story = object(s.story);
       const stats = object(s.stats);
       const buildInventory = object(s.buildInventory);
@@ -71,8 +76,8 @@
         lastSettlement: null,
         scene: SCENES.has(s.scene) ? s.scene : d.scene,
         player: {
-          x: finite(player.x, d.player.x, 0, config.villageCols * 32),
-          y: finite(player.y, d.player.y, 0, config.villageRows * 32),
+          x: s.scene==='aquarium'&&roomList.length>1?finite(player.x,d.player.x,bounds.x,bounds.x+bounds.w):finite(player.x, d.player.x, 0, config.villageCols * 32),
+          y: s.scene==='aquarium'&&roomList.length>1?finite(player.y,d.player.y,bounds.y,bounds.y+bounds.h):finite(player.y, d.player.y, 0, config.villageRows * 32),
           dir: DIRECTIONS.has(player.dir) ? player.dir : d.player.dir
         },
         inventory: {
@@ -94,6 +99,7 @@
         shopNew: Array.isArray(s.shopNew)?[...new Set(s.shopNew.filter(id=>id==='wide'||itemIds.has(id)))]:[],
         aquarium: {
           ...d.aquarium,
+          rooms: roomList,
           displayed: sanitizeCounts(aquarium.displayed, speciesIds, report, 'aquarium.displayed'),
           mainTankCapacity: integer(aquarium.mainTankCapacity, d.aquarium.mainTankCapacity, 1, 999),
           ticketPrice: integer(aquarium.ticketPrice, d.aquarium.ticketPrice, 0, 9999),
