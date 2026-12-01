@@ -5,6 +5,10 @@ const {TILE,CONFIG:BASE_CONFIG,BAR_ACCEL,WEATHER,DEPTH,SPECIES,ITEMS,RODS,BOBBER
 const MAP=window.FishingAquariumMap;
 const WATER=window.FishingAquariumWater;
 const TRAVERSAL=window.FishingAquariumTraversal;
+const COLLISION=window.FishingAquariumCollision;
+const collisionDebug=new URLSearchParams(location.search).get('collisionDebug')==='1';
+const staticShapes={},staticIndex={},homeIndexes=new WeakMap();
+const worldCollision=o=>!o.removed&&o.collision&&{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y,id:o.id};
 const TERRAIN_ART=window.FishingAquariumTerrainArt;
 const terrainDebug=new URLSearchParams(location.search).get('terrainDebug')==='1';
 const pondBoundaryScale=MAP.pondBoundaryScale;
@@ -48,7 +52,8 @@ let activeHome=null,homeReturn=null;
 function homeExit(){return activeHome.room.objects.find(o=>!o.removed&&o.asset==='exit')||{x:activeHome.room.width/2-24,y:activeHome.room.height-48,w:48,h:24};}
 function enterHome(home){
   homeReturn={...state.player};
-  activeHome=home;state.scene='home';resetCast();
+  activeHome=home;if(!homeIndexes.has(home.room))homeIndexes.set(home.room,COLLISION.makeIndex(home.room.objects.map(worldCollision)));
+  state.scene='home';resetCast();
   const exit=homeExit();
   state.player={x:exit.x+24,y:exit.y-16,dir:'up'};
   if(!isPositionFree(state.player.x,state.player.y,11)){
@@ -73,17 +78,20 @@ function drawHome(){
 const records={village:[],aquarium:[],shop:[]};
 function editorSpawn(scene){
   const start=editedMap?.scenes[scene].objects.find(o=>o.id==='spawn:player'&&!o.removed);
-  return start || (scene==='village'?{x:224,y:480}:{x:MAP.aquarium.spawn.x*TILE,y:MAP.aquarium.spawn.y*TILE});
+  if(start)return start;
+  if(scene==='village')return {x:224,y:480};
+  return {x:Math.min(MAP.aquarium.spawn.x,CONFIG.aquariumCols-3)*TILE,
+    y:Math.min(MAP.aquarium.spawn.y,CONFIG.aquariumRows-3)*TILE};
 }
 function hitsEdited(target,x,y,r,fallback){
   const bounds=editedCollision.has(target)?editedCollision.get(target):fallback;
   return !!bounds&&(r===0?rectContains(bounds,x,y):circleRectHit(x,y,r,bounds));
 }
 function customSolid(scene,x,y,r){
-  return customObjects[scene].some(o=>o.collision&&circleRectHit(x,y,r,{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y}));
+  return staticIndex[scene].blocked(x,y,r);
 }
 const PLAYTEST=new URLSearchParams(location.search).get('playtest')==='stage45';
-const CONFIG={...BASE_CONFIG,aquariumCols:MAP.aquarium.cols,aquariumRows:MAP.aquarium.rows,
+const CONFIG={...BASE_CONFIG,aquariumCols:editedMap?.scenes.aquarium.width/TILE||MAP.aquarium.cols,aquariumRows:editedMap?.scenes.aquarium.height/TILE||MAP.aquarium.rows,
   ...(mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
 if(mapMode==='village6'||mapMode==='traversal')document.title+=' · 새 마을';
 if(mapMode==='river')document.title+=' · 굽이물 마을';
@@ -168,8 +176,14 @@ function loadGame(){
   }
   recoverPlacements();
   if(!isPositionFree(state.player.x,state.player.y,11)){
-    const spawn=state.scene==='aquarium'?layout.spawn:state.scene==='shop'?{x:17,y:20}:{x:7,y:15};
-    state.player.x=spawn.x*TILE;state.player.y=spawn.y*TILE;
+    const spawn=state.scene==='aquarium'?editorSpawn('aquarium'):state.scene==='shop'?{x:17*TILE,y:20*TILE}:{x:7*TILE,y:15*TILE};
+    state.player.x=spawn.x;state.player.y=spawn.y;
+    if(state.scene==='aquarium'&&!isPositionFree(spawn.x,spawn.y,11)){
+      findSpawn: for(let y=CONFIG.aquariumRows-3;y>=2;y--)for(let x=2;x<CONFIG.aquariumCols-2;x++){
+        const px=(x+.5)*TILE,py=(y+.5)*TILE;
+        if(isPositionFree(px,py,11)){state.player.x=px;state.player.y=py;break findSpawn;}
+      }
+    }
     lastLoadReport.recovered=true;lastLoadReport.issues.push('player: blocked position repaired');
   }
 }
@@ -241,23 +255,10 @@ const darkForest=(()=>{
   }
   return out;
 })();
-function nearTreeTrunk(x,y,r=10){
-  const reach=r+MAP.trees.trunkRadius;
-  return conifers.some(t=>editedCollision.has(t)?hitsEdited(t,x,y,r,null):dist(x,y,t.tx*TILE,t.ty*TILE)<reach) ||
-    trees.some(t=>editedCollision.has(t)?hitsEdited(t,x,y,r,null):collisionTrees.includes(t)&&dist(x,y,t.x,t.y)<reach);
-}
-
 const decoRand=seeded(2219451);
 const grassTufts=Array.from({length:520},()=>({x:decoRand()*CONFIG.villageCols*TILE,y:decoRand()*CONFIG.villageRows*TILE,t:decoRand()}));
 const flowerPatches=Array.from({length:120},()=>({x:decoRand()*CONFIG.villageCols*TILE,y:(6+decoRand()*(CONFIG.villageRows-8))*TILE,c:decoRand()>.5?'#f2b7c7':'#d9b1e5'}));
 const trees=Array.from({length:62},(_,i)=>({x:(3+decoRand()*(CONFIG.villageCols-6))*TILE,y:(5+decoRand()*(CONFIG.villageRows-7))*TILE,blossom:i%3!==0,s:.85+(i%5)*.05})).filter(t=>pondNormRaw(t.x,t.y)>1.12&&!buildings.some(b=>rectContains(tileRect(b),t.x,t.y,50))&&!pathTiles.has(`${Math.floor(t.x/TILE)},${Math.floor(t.y/TILE)}`)&&!roadTiles.has(`${Math.floor(t.x/TILE)},${Math.floor(t.y/TILE)}`));
-const collisionTrees=trees.filter(t=>{
-  const tx=Math.floor(t.x/TILE),ty=Math.floor(t.y/TILE);
-  for(let y=ty-1;y<=ty+1;y++)for(let x=tx-1;x<=tx+1;x++){
-    if(pathTiles.has(`${x},${y}`)||roadTiles.has(`${x},${y}`))return false;
-  }
-  return true;
-});
 function pondNormRaw(x,y){return MAP.pondDistance(pond,x,y)}
 const pondNorm=pondNormRaw;
 function getWaterDepth(x,y){if(state.scene!=='village')return null;const tile=tileAt(x,y);if(tile)return wet(tile)?tile:null;return noOriginalPond()?null:MAP.pondDepth(pond,x,y)}
@@ -270,11 +271,7 @@ function sampleBlocked(x,y,r,blocked){
   return [[0,0],[r,0],[-r,0],[0,r],[0,-r],[d,d],[d,-d],[-d,d],[-d,-d]].some(([ox,oy])=>blocked(x+ox,y+oy));
 }
 function crossingAt(x,y){return traversalGrid?.crossings.has(Math.floor(x/TILE)+','+Math.floor(y/TILE));}
-function villageObstacle(x,y,r){
-  return customSolid('village',x,y,r)||buildings.some(b=>hitsEdited(b,x,y,r,tileRect(b)))||
-    rocks.some(o=>hitsEdited(o,x,y,r,o))||nearTreeTrunk(x,y,r)||
-    (!villageEdit?.blank&&circleRectHit(x,y,r,busShelter));
-}
+function villageObstacle(x,y,r){return customSolid('village',x,y,r);}
 function isSolidVillage(x,y,r=10){
   const z=sceneSize();
   if(x-r<0||y-r<0||x+r>z.w||y+r>z.h||!playerFitsVillageLand(x,y,Math.max(12,r)))return true;
@@ -342,7 +339,7 @@ const shopCounter=rect(8*TILE,7*TILE,18*TILE,2*TILE),shopServiceZone=rect(9*TILE
 const shopShelves=[rect(4*TILE,4*TILE,3*TILE,9*TILE),rect(27*TILE,4*TILE,3*TILE,9*TILE),rect(5*TILE,15*TILE,7*TILE,2*TILE),rect(22*TILE,15*TILE,7*TILE,2*TILE)];
 const shopMarco={id:'marco',name:'마르코',x:17*TILE,y:6*TILE,dir:'down',style:{hair:'#4a392c',body:'#4f7568',accent:'#d4b865',skin:'#d5a374'}};
 function isSolidShop(x,y,r=10){const s=sceneSize();if(x-r<2*TILE||y-r<2*TILE||x+r>s.w-2*TILE||y+r>s.h-2*TILE)return true;if(customSolid('shop',x,y,r)||hitsEdited(shopCounter,x,y,r,shopCounter))return true;if(shopShelves.some(a=>hitsEdited(a,x,y,r,a)))return true;return false}
-function isPositionFree(x,y,r=10){if(state.scene==='home'){const {width,height,objects}=activeHome.room;return x-r>=24&&y-r>=24&&x+r<=width-24&&y+r<=height-24&&!objects.some(o=>!o.removed&&o.collision&&circleRectHit(x,y,r,{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y}));}return state.scene==='village'?!isSolidVillage(x,y,r):state.scene==='shop'?!isSolidShop(x,y,r):!isSolidAquarium(x,y,r)}
+function isPositionFree(x,y,r=10){if(state.scene==='home'){const {width,height}=activeHome.room;return x-r>=24&&y-r>=24&&x+r<=width-24&&y+r<=height-24&&!homeIndexes.get(activeHome.room).blocked(x,y,r);}return state.scene==='village'?!isSolidVillage(x,y,r):state.scene==='shop'?!isSolidShop(x,y,r):!isSolidAquarium(x,y,r)}
 
 // --- Village NPCs (Marco is intentionally NOT outside anymore) ----------------
 const npcDefs=[
@@ -355,8 +352,28 @@ const npcDefs=[
 {id:'resident3',name:'주민',x:31*TILE,y:57*TILE,style:{hair:'#5d4939',body:'#7891a5',accent:'#c7b56d',skin:'#d9a57d'},speed:44}
 ],npcs=npcDefs.map(d=>({...d,path:[],pathIndex:0,repath:Math.random()*2,dir:'down',moving:false}));
 const tileKey=(x,y)=>`${x},${y}`;
-function npcBlocked(tx,ty){if(tx<0||ty<0||tx>=CONFIG.villageCols||ty>=CONFIG.villageRows)return true;const x=(tx+.5)*TILE,y=(ty+.5)*TILE;if(traversalGrid)return isSolidVillage(x,y,6);if(!isVillageLandPoint(x,y))return true;if(tileAt(x,y)||noOriginalPond()?waterBlocks(x,y):pondNorm(x,y)<1.03)return true;if(customSolid('village',x,y,6)||buildings.some(b=>hitsEdited(b,x,y,0,tileRect(b))))return true;if(rocks.some(r=>hitsEdited(r,x,y,0,r)))return true;if(nearTreeTrunk(x,y,6))return true;if(!villageEdit?.blank&&rectContains(busShelter,x,y))return true;return false}
-function findPath(sx,sy,ex,ey,max=2600){const start={x:Math.floor(sx/TILE),y:Math.floor(sy/TILE)},end={x:Math.floor(ex/TILE),y:Math.floor(ey/TILE)};if(npcBlocked(end.x,end.y))return[];const open=[{...start,g:0,f:Math.abs(end.x-start.x)+Math.abs(end.y-start.y)}],came=new Map(),score=new Map([[tileKey(start.x,start.y),0]]);let visited=0;while(open.length&&visited++<max){open.sort((a,b)=>a.f-b.f);const c=open.shift();if(c.x===end.x&&c.y===end.y){const out=[];let n={x:end.x,y:end.y};while(n.x!==start.x||n.y!==start.y){out.push({x:(n.x+.5)*TILE,y:(n.y+.5)*TILE});const p=came.get(tileKey(n.x,n.y));if(!p)break;n=p}return out.reverse()}for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy;if(npcBlocked(nx,ny)||!passageStep((c.x+.5)*TILE,(c.y+.5)*TILE,(nx+.5)*TILE,(ny+.5)*TILE))continue;if(traversalGrid&&isSolidVillage((c.x+nx+1)*TILE/2,(c.y+ny+1)*TILE/2,6))continue;const ng=c.g+1,k=tileKey(nx,ny);if(ng>=(score.get(k)??Infinity))continue;score.set(k,ng);came.set(k,{x:c.x,y:c.y});open.push({x:nx,y:ny,g:ng,f:ng+Math.abs(end.x-nx)+Math.abs(end.y-ny)})}}return[]}
+const npcCellCache=new Map(),npcEdgeCache=new Map();
+function npcBlocked(tx,ty){
+  if(tx<0||ty<0||tx>=CONFIG.villageCols||ty>=CONFIG.villageRows)return true;
+  const key=tileKey(tx,ty);
+  if(!npcCellCache.has(key))npcCellCache.set(key,isSolidVillage((tx+.5)*TILE,(ty+.5)*TILE,6));
+  return npcCellCache.get(key);
+}
+function npcEdgeOpen(x,y,nx,ny){
+  if(!passageStep((x+.5)*TILE,(y+.5)*TILE,(nx+.5)*TILE,(ny+.5)*TILE))return false;
+  const first=tileKey(x,y),second=tileKey(nx,ny),key=first<second?first+';'+second:second+';'+first;
+  if(!npcEdgeCache.has(key)){
+    npcEdgeCache.set(key,[.25,.5,.75].every(t=>!isSolidVillage((x+.5+(nx-x)*t)*TILE,(y+.5+(ny-y)*t)*TILE,6)));
+  }
+  return npcEdgeCache.get(key);
+}
+function nearbyNpcCell(tx,ty){
+  for(let r=0;r<=3;r++)for(let y=ty-r;y<=ty+r;y++)for(let x=tx-r;x<=tx+r;x++){
+    if(Math.max(Math.abs(x-tx),Math.abs(y-ty))===r&&!npcBlocked(x,y))return {x,y};
+  }
+  return null;
+}
+function findPath(sx,sy,ex,ey,max=2600){const start={x:Math.floor(sx/TILE),y:Math.floor(sy/TILE)},end=nearbyNpcCell(Math.floor(ex/TILE),Math.floor(ey/TILE));if(!end)return[];const open=[{...start,g:0,f:Math.abs(end.x-start.x)+Math.abs(end.y-start.y)}],came=new Map(),score=new Map([[tileKey(start.x,start.y),0]]);let visited=0;while(open.length&&visited++<max){open.sort((a,b)=>a.f-b.f);const c=open.shift();if(c.x===end.x&&c.y===end.y){const out=[];let n={x:end.x,y:end.y};while(n.x!==start.x||n.y!==start.y){out.push({x:(n.x+.5)*TILE,y:(n.y+.5)*TILE});const p=came.get(tileKey(n.x,n.y));if(!p)break;n=p}return out.reverse()}for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy;if(npcBlocked(nx,ny)||!npcEdgeOpen(c.x,c.y,nx,ny))continue;const ng=c.g+1,k=tileKey(nx,ny);if(ng>=(score.get(k)??Infinity))continue;score.set(k,ng);came.set(k,{x:c.x,y:c.y});open.push({x:nx,y:ny,g:ng,f:ng+Math.abs(end.x-nx)+Math.abs(end.y-ny)})}}return[]}
 function npcTarget(n){
   if(villageEdit?.blank&&!n.editorPath?.length)return{x:n.x,y:n.y};
   if(n.editorPath?.length){
@@ -371,7 +388,10 @@ function npcTarget(n){
   const [x,y]=hour>=schedule.hours[0]&&hour<schedule.hours[1]?schedule.inside:schedule.outside;
   return{x:x*TILE,y:y*TILE};
 }
-function updateNpcs(dt){if(state.scene!=='village'||ui.modal||fishing)return;for(const n of npcs){n.repath-=dt;if(n.repath<=0){n.repath=4+Math.random()*2;const t=npcTarget(n);if(t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&dist(n.x,n.y,t.x,t.y)>22){n.path=findPath(n.x,n.y,t.x,t.y);n.pathIndex=0}}const p=n.path[n.pathIndex];if(!p){n.moving=false;continue}const dx=p.x-n.x,dy=p.y-n.y,d=Math.hypot(dx,dy);if(d<3){n.pathIndex++;n.moving=false;continue}n.moving=true;if(Math.abs(dx)>Math.abs(dy))n.dir=dx<0?'left':'right';else n.dir=dy<0?'up':'down';const sp=n.speed*dt,nx=n.x+dx/d*sp,ny=n.y+dy/d*sp;if(traversalGrid&&(!passageStep(n.x,n.y,nx,ny)||isSolidVillage(nx,ny,6))){n.path=[];n.moving=false;continue}n.x=nx;n.y=ny}}
+function updateNpcs(dt){if(state.scene!=='village'||ui.modal||fishing)return;for(const n of npcs){n.repath-=dt;if(n.repath<=0){n.repath=4+Math.random()*2;const t=npcTarget(n);if(t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&dist(n.x,n.y,t.x,t.y)>22){n.path=findPath(n.x,n.y,t.x,t.y);
+      const cx=(Math.floor(n.x/TILE)+.5)*TILE,cy=(Math.floor(n.y/TILE)+.5)*TILE;
+      if(n.path.length&&!isSolidVillage(cx,cy,6)&&[.25,.5,.75].every(f=>!isSolidVillage(n.x+(cx-n.x)*f,n.y+(cy-n.y)*f,6)))n.path.unshift({x:cx,y:cy});
+      n.pathIndex=0}}const p=n.path[n.pathIndex];if(!p){n.moving=false;continue}const dx=p.x-n.x,dy=p.y-n.y,d=Math.hypot(dx,dy);if(d<3){n.pathIndex++;n.moving=false;continue}n.moving=true;if(Math.abs(dx)>Math.abs(dy))n.dir=dx<0?'left':'right';else n.dir=dy<0?'up':'down';const sp=n.speed*dt,nx=n.x+dx/d*sp,ny=n.y+dy/d*sp;if(!passageStep(n.x,n.y,nx,ny)||isSolidVillage(nx,ny,6)){n.path=[];n.moving=false;continue}n.x=nx;n.y=ny}}
 
 // --- Economy / inventory / time ----------------------------------------------
 const itemCount=id=>BAG.count(state,'item',id);
@@ -912,7 +932,21 @@ const VILLAGE_RENDERER=window.FishingAquariumScenes.createVillageRenderer(drawVi
 const SHOP_RENDERER=window.FishingAquariumScenes.createShopRenderer(drawShop);
 const AQUARIUM_RENDERER=window.FishingAquariumScenes.createAquariumRenderer(drawAquarium);
 const SCENE_RENDERERS=window.FishingAquariumScenes.createSceneRendererRegistry({home:drawHome,village:VILLAGE_RENDERER.render,shop:SHOP_RENDERER.render,aquarium:AQUARIUM_RENDERER.render});
-function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();drawWeather();drawFishingOverlay()}
+function drawCollisionDebug(){
+  const shapes=staticShapes[state.scene]||[];
+  const objectShapes=state.scene==='aquarium'?[...shapes,...state.placed.filter(o=>BUILD_DEFS[o.type]?.solid).map(placedRect),
+    ...[aquariumTank,managerDesk,...managerWalls].map(o=>editedCollision.has(o)?editedCollision.get(o):o).filter(Boolean)]:shapes;
+  ctx.save();
+  ctx.strokeStyle='#ffe092';ctx.fillStyle='#f0644c66';ctx.lineWidth=2;
+  for(const {x,y,w,h,radius} of objectShapes){
+    const point=w2s(x,y);
+    if(point.x+w<0||point.y+h<0||point.x>VIEW.w||point.y>VIEW.h)continue;
+    if(radius){ctx.beginPath();ctx.arc(point.x+radius,point.y+radius,radius,0,Math.PI*2);ctx.fill();ctx.stroke();}
+    else{ctx.fillRect(point.x,point.y,w,h);ctx.strokeRect(point.x,point.y,w,h);}
+  }
+  ctx.restore();
+}
+function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();drawWeather();if(collisionDebug)drawCollisionDebug();drawFishingOverlay()}
 
 function resizeViewport(){const r=shell.getBoundingClientRect(),aspect=clamp(r.width/Math.max(1,r.height),CONFIG.minAspect,CONFIG.maxAspect);VIEW.h=state.scene==='home'?Math.max(activeHome.room.height+112,Math.ceil((activeHome.room.width+64)/aspect)):CONFIG.baseH;VIEW.w=Math.round(VIEW.h*aspect);canvas.width=VIEW.w;canvas.height=VIEW.h;ctx.imageSmoothingEnabled=false}
 function updateCamera(dt){
@@ -944,10 +978,16 @@ window.addEventListener('beforeunload',event=>{
   if(!saveGame()&&state.pendingCatch){event.preventDefault();event.returnValue='';}
 });window.addEventListener('resize',()=>{resizeViewport();updateCamera(1)});
 
-window.FishingAquariumDebug=Object.freeze({canStand:(x,y)=>isPositionFree(x,y,11),camera:()=>({...camera}),visibleAquariumRooms:()=>state.scene==='aquarium'?visibleAquariumRooms().length:0,player:()=>({...state.player}),fishingSnapshot:()=>FISHING.snapshot(fishing),saveStatus:()=>lastLoadReport?{source:lastLoadReport.source,recovered:lastLoadReport.recovered,migrated:lastLoadReport.migrated,issues:[...lastLoadReport.issues]}:null,viewport:()=>({width:VIEW.w,height:VIEW.h,scene:state.scene}),npcCanvasPosition:id=>{const npc=npcs.find(candidate=>candidate.id===id);if(!npc)return null;const point=w2s(npc.x,npc.y);const bounds=canvas.getBoundingClientRect();return{x:point.x*bounds.width/canvas.width,y:point.y*bounds.height/canvas.height}}});
+window.FishingAquariumDebug=Object.freeze({canStand:(x,y)=>isPositionFree(x,y,11),camera:()=>({...camera}),npcPosition:id=>{const n=npcs.find(item=>item.id===id);return n?{x:n.x,y:n.y}:null},visibleAquariumRooms:()=>state.scene==='aquarium'?visibleAquariumRooms().length:0,player:()=>({...state.player}),fishingSnapshot:()=>FISHING.snapshot(fishing),saveStatus:()=>lastLoadReport?{source:lastLoadReport.source,recovered:lastLoadReport.recovered,migrated:lastLoadReport.migrated,issues:[...lastLoadReport.issues]}:null,viewport:()=>({width:VIEW.w,height:VIEW.h,scene:state.scene}),npcCanvasPosition:id=>{const npc=npcs.find(candidate=>candidate.id===id);if(!npc)return null;const point=w2s(npc.x,npc.y);const bounds=canvas.getBoundingClientRect();return{x:point.x*bounds.width/canvas.width,y:point.y*bounds.height/canvas.height}}});
 const terrainColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
 function drawEditedObject(o){
   const s=w2s(o.x,o.y);
+  if(s.x+o.w<0||s.y+o.h<0||s.x>VIEW.w||s.y>VIEW.h)return;
+  if(o.asset==='fence'&&o.rotation===90){
+    ctx.save();ctx.translate(s.x+o.w,s.y);ctx.rotate(Math.PI/2);
+    const drawn=ART.draw(ctx,o.asset,0,0,o.h,o.w);ctx.restore();
+    if(drawn)return;
+  }
   if(ART.draw(ctx,o.asset,s.x,s.y,o.w,o.h))return;
   ctx.fillStyle=terrainColors[o.asset]||'#9a674c';
   ctx.fillRect(s.x,s.y,o.w,o.h);
@@ -963,7 +1003,7 @@ function registerMap(){
     records[scene].push({id,asset,...bounds,collision:collision||null,depth:0,path:[]});
     const edit=editedMap?.scenes[scene]?.objects.find(o=>o.id===id);
     if(!edit)return;
-    if(edit.removed){apply(null);return;}
+    if(edit.removed){apply(null);if(target)editedCollision.set(target,null);return;}
     apply(edit);
     if(target){
       editedDepth.set(target,edit.depth);
@@ -985,9 +1025,9 @@ function registerMap(){
   trees.slice().forEach((t,i)=>{
     const w=MAP.trees.deciduousWidth*t.s*MAP.trees.scale,h=MAP.trees.deciduousHeight*t.s*MAP.trees.scale;
     register('village','tree:'+i,t.blossom?'tree':'pine',{x:t.x-w/2,y:t.y-h,w,h},o=>{
-      if(!o){remove(trees,t);if(collisionTrees.includes(t))remove(collisionTrees,t);return;}
+      if(!o){remove(trees,t);return;}
       Object.assign(t,{x:o.x+o.w/2,y:o.y+o.h,editorArt:o});
-    },t,collisionTrees.includes(t)?{x:w/2-7,y:h-7,w:14,h:14}:null);
+    },t,{x:w/2-7,y:h-7,w:14,h:14});
   });
   conifers.slice().forEach((t,i)=>{
     const w=MAP.trees.pineWidth*t.s*MAP.trees.scale,h=MAP.trees.pineHeight*t.s*MAP.trees.scale;
@@ -1012,7 +1052,7 @@ function registerMap(){
   }
   layout.decorations.forEach((d,i)=>{
     const original=worldBox(d.bounds);
-    register('aquarium','fixture:decoration-'+i,d.id,original,o=>{decorationEdits.set(d,o);});
+    register('aquarium','fixture:decoration-'+i,d.id,original,o=>{decorationEdits.set(d,o);},null,COLLISION.footprint(d.id,original.w,original.h));
   });
   for(const [id,target] of [['counter',shopCounter],['exit',shopExit],...shopShelves.map((s,i)=>['shelf-'+i,s])]){
     register('shop','fixture:'+id,id==='exit'?'exit':'wall',target,o=>{
@@ -1037,8 +1077,29 @@ if(villageEdit?.blank){
   for(let i=buildings.length-1;i>=0;i--)if(!enabled.has('building:'+buildings[i].id))buildings.splice(i,1);
   for(let i=npcs.length-1;i>=0;i--)if(!enabled.has('npc:'+npcs[i].id))npcs.splice(i,1);
   for(let i=npcDefs.length-1;i>=0;i--)if(!enabled.has('npc:'+npcDefs[i].id))npcDefs.splice(i,1);
-  for(const collection of [trees,conifers,rocks,collisionTrees])collection.length=0;
+  for(const collection of [trees,conifers,rocks])collection.length=0;
 }
+function compileStaticCollisions(){
+  const assigned=(object,fallback)=>editedCollision.has(object)?editedCollision.get(object):fallback;
+  const trunk=(x,y,radius)=>({x:x-radius,y:y-radius,w:2*radius,h:2*radius,radius});
+  for(const scene of MAP_SCENES)staticShapes[scene]=customObjects[scene].map(worldCollision).filter(Boolean);
+  staticShapes.village.push(...[
+    ...buildings.map(b=>assigned(b,tileRect(b))),
+    ...rocks.map(r=>assigned(r,r)),
+    ...trees.map(t=>assigned(t,trunk(t.x,t.y,MAP.trees.trunkRadius))),
+    ...conifers.map(t=>assigned(t,trunk(t.tx*TILE,t.ty*TILE,MAP.trees.trunkRadius))),
+    ...(!villageEdit?.blank?[busShelter]:[])
+  ].filter(Boolean));
+  for(const decoration of layout.decorations){
+    const bounds=worldBox(decoration.bounds);
+    const item=decorationEdits.has(decoration)?decorationEdits.get(decoration):
+      {...bounds,collision:COLLISION.footprint(decoration.id,bounds.w,bounds.h)};
+    const shape=item&&worldCollision(item);
+    if(shape)staticShapes.aquarium.push(shape);
+  }
+  for(const scene of MAP_SCENES)staticIndex[scene]=COLLISION.makeIndex(staticShapes[scene]);
+}
+compileStaticCollisions();
 if(villageEdit&&(Object.keys(villageEdit.terrain||{}).length||customObjects.village.some(o=>TRAVERSAL.passage(o.asset)))){
   traversalGrid=TRAVERSAL.compile(villageEdit,customObjects.village,{
     fallback:(tx,ty)=>{
@@ -1050,6 +1111,14 @@ if(villageEdit&&(Object.keys(villageEdit.terrain||{}).length||customObjects.vill
     waterAt:waterBlocks,
     occupied:(tx,ty)=>villageObstacle((tx+.5)*TILE,(ty+.5)*TILE,11)
   });
+}
+for(const n of npcs){
+  if(!isSolidVillage(n.x,n.y,6))continue;
+  const clear=nearbyNpcCell(Math.floor(n.x/TILE),Math.floor(n.y/TILE));
+  if(clear){
+    const spawn={x:(clear.x+.5)*TILE,y:(clear.y+.5)*TILE};
+    Object.assign(n,spawn);Object.assign(npcDefs.find(d=>d.id===n.id),spawn);
+  }
 }
 if(mapMode==='catalog')window.FishingAquariumMapCatalog={
   version:1,terrain:{land:[UPPER_LAND,LOWER_LAND],landAt:isVillageLandPoint,roads:[...roadTiles],paths:[...pathTiles],pond},scenes:{

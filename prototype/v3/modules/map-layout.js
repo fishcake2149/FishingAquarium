@@ -1,4 +1,5 @@
 (() => {
+  const collisions=window.FishingAquariumCollision;
   const box = (x,y,w,h) => Object.freeze({x,y,w,h});
   const aquarium = Object.freeze({
     cols:46, rows:27,
@@ -260,6 +261,11 @@
           if(!finite(c.x,-8192,8192)||!finite(c.y,-8192,8192)||!finite(c.w,1,8192)||!finite(c.h,1,8192))throw new Error('충돌 사각형이 잘못되었습니다.');
           clean.collision={x:c.x,y:c.y,w:c.w,h:c.h};
         }
+        if(!Object.hasOwn(o,'collision')&&clean.id.startsWith('custom:')){
+          clean.collision=collisions.footprint(clean.asset,clean.w,clean.h,o.rotation);
+          if(clean.collision)clean.collisionMode='auto';
+        }
+        if(clean.asset==='fence'&&o.rotation===90)clean.rotation=90;
         if(o.collisionMode==='auto'||o.collisionMode==='manual')clean.collisionMode=o.collisionMode;
         if(traversal.passage(clean.asset)){
           if(scene!=='village'||!o.id.startsWith('custom:')||!['horizontal','vertical'].includes(o.direction))throw new Error('통로의 장소 또는 방향이 잘못되었습니다.');
@@ -279,9 +285,9 @@
             roomIds.add(item.id);
             if(item.removed)return{id:item.id,asset:item.asset,removed:true};
             if(!finite(item.x,0,room.width)||!finite(item.y,0,room.height)||!finite(item.w,1,2048)||!finite(item.h,1,2048))throw new Error('주택 내부 좌표를 확인하세요.');
-            const c=item.collision;
+            const c=Object.hasOwn(item,'collision')?item.collision:collisions.footprint(item.asset,item.w,item.h,item.rotation);
             if(c&&(!finite(c.x,-2048,2048)||!finite(c.y,-2048,2048)||!finite(c.w,1,2048)||!finite(c.h,1,2048)))throw new Error('주택 내부 충돌을 확인하세요.');
-            return{id:item.id,asset:item.asset,x:item.x,y:item.y,w:item.w,h:item.h,depth:0,path:[],collision:c?{x:c.x,y:c.y,w:c.w,h:c.h}:null,...(['auto','manual'].includes(item.collisionMode)?{collisionMode:item.collisionMode}:{})};
+            return{id:item.id,asset:item.asset,...(item.asset==='fence'&&item.rotation===90?{rotation:90}:{}),x:item.x,y:item.y,w:item.w,h:item.h,depth:0,path:[],collision:c?{x:c.x,y:c.y,w:c.w,h:c.h}:null,...(['auto','manual'].includes(item.collisionMode)?{collisionMode:item.collisionMode}:{})};
           })};
           validateTiles(room,clean.room,false);
         }
