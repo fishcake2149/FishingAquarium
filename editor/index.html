@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="./editor.css">
 <header>
   <strong>FishingAquarium <small>맵 에디터</small></strong>
-  <button id="newMap">새 잔디 맵</button><button id="preset">기본 프리셋</button><button id="village6">6단계 마을</button><button id="traversalPreset">지형 예제</button>
+  <button id="newMap">새 잔디 맵</button><button id="preset">기본 프리셋</button><button id="village6">6단계 마을</button><button id="traversalPreset">지형 예제</button><button id="riverPreset">굽이물 마을</button>
   <input id="draftName" maxlength="40" size="12" placeholder="초안 이름" aria-label="초안 이름">
   <label>장면 <select id="scene"><option value="village">마을</option><option value="aquarium">아쿠아리움</option><option value="shop">상점 내부</option></select></label>
   <button id="save">초안 저장</button><button id="restore">초안 불러오기</button>
@@ -24,6 +24,7 @@
     <section id="terrainControls" hidden>
       <p id="terrainInfo"></p>
       <label>통로 방향 <select id="passageDirection"><option value="horizontal">가로</option><option value="vertical">세로</option></select></label>
+      <label>통로 폭 <select id="passageWidth"><option value="1">1타일</option><option value="2" selected>2타일</option><option value="3">3타일</option></select></label>
       <label>외곽 지형 <select id="borderKind"><option value="cliff">바위 절벽</option><option value="stone-wall">돌담</option><option value="forest-edge">울창한 숲 경계</option></select></label>
       <button id="makeBorder">맵 외곽 생성</button>
       <label><input id="showTraversal" type="checkbox"> 통행 디버그</label>
@@ -59,7 +60,7 @@
   </aside>
 </main>
 <iframe id="catalog" src="../prototype/v3/index.html?map=catalog" hidden title="기준 맵 데이터"></iframe>
-<script src="../prototype/v3/modules/water-renderer.js?v=stage72"></script><script src="../prototype/v3/modules/terrain-traversal.js?v=stage73"></script>
-  <script src="../prototype/v3/modules/terrain-art.js?v=stage73"></script>
-  <script src="../prototype/v3/modules/map-layout.js?v=stage73"></script><script src="./asset-palette.js?v=stage73"></script><script src="./editor.js?v=stage73"></script>
+<script src="../prototype/v3/modules/water-renderer.js?v=stage72"></script><script src="../prototype/v3/modules/terrain-traversal.js?v=stage74"></script>
+  <script src="../prototype/v3/modules/terrain-art.js?v=stage74"></script>
+  <script src="../prototype/v3/modules/map-layout.js?v=stage74"></script><script src="./asset-palette.js?v=stage73"></script><script src="./editor.js?v=stage74"></script>
 </html>

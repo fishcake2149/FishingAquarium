@@ -108,6 +108,13 @@
     return map;
   }
 
+  const riverUrl=new URL('../maps/river-village.json',document.currentScript.src);
+  async function fetchRiverVillage(){
+    const response=await fetch(riverUrl);
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    return validate(await response.json());
+  }
+
   const water=window.FishingAquariumWater;
   const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',sand:'#e7bf82',wood:'#bc844e',ceramic:'#dbb69e',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
@@ -300,5 +307,5 @@
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,fetchRiverVillage,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
 })();

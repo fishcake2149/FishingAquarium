@@ -996,6 +996,7 @@ test('7.3단계 지형 브러시·외곽 경고·통로 삭제와 JSON 왕복',a
   expect(removed.tiles).toEqual(painted.tiles);
   await page.locator('#fit').click();
   await palette.getByRole('button',{name:'나무다리'}).click();
+  await page.locator('#passageWidth').selectOption('1');
   await canvas.click({position:await gridCanvasPoint(page,32,14)});
   await expect(page.locator('#status')).toContainText('양쪽 진입 지점에 연결');
   const edited=await read();
@@ -1085,4 +1086,120 @@ test('7.3단계 막힌 진입로와 겹친 통로를 비활성화한다',async({
       bankWhenOpen:open.blocked(2,3),bankWhenClosed:removed.blocked(2,3)};
   });
   expect(result).toEqual({open:2,blocked:true,waterRestored:true,overlap:2,leavesSide:false,bankWhenOpen:false,bankWhenClosed:true});
+});
+
+const RIVER='/prototype/v3/?map=river';
+const RIVER_SAVE='fishingAquarium_riverVillage';
+
+test('7.4단계 물길이 호수로 이어지고 모든 시설을 걸어서 접근할 수 있다',async({page})=>{
+  await page.goto(RIVER);
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  const layout=await page.evaluate(async()=>{
+    const {scenes:{village}}=await window.FishingAquariumMap.fetchRiverVillage();
+    const terrain=window.FishingAquariumTraversal;
+    const grid=terrain.compile(village,village.objects);
+    const {canStand}=window.FishingAquariumDebug;
+    const flood=(start,open,step=()=>true)=>{
+      const seen=new Set([start.join(',')]),queue=[start];
+      for(const [x,y] of queue)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const a=x+dx,b=y+dy,key=[a,b].join(',');
+        if(!seen.has(key)&&open(a,b)&&step(x,y,a,b)){seen.add(key);queue.push([a,b]);}
+      }
+      return seen;
+    };
+    const water=flood([19,0],(x,y)=>['near','mid','far'].includes(village.tiles[x+','+y]));
+    const walk=flood([17,16],(x,y)=>canStand(x*32+16,y*32+16),grid.canStep);
+    const doors=village.objects.filter(o=>o.room||o.id==='building:shop'||o.id==='building:aquarium');
+    return {lake:water.has('45,32'),depths:[...new Set([...water].map(key=>village.tiles[key]))].sort(),
+      errors:[...grid.errors],lanes:[11,12,13].map(y=>canStand(26*32+16,y*32+16)),
+      threeLanes:[21,22,23].map(y=>canStand(34*32+16,y*32+16)),
+      doors:doors.filter(o=>!walk.has([Math.floor((o.x+o.w/2)/32),Math.floor((o.y+o.h+38)/32)].join(','))).map(o=>o.id),
+      outlook:walk.has('50,5'), lateral:grid.canStep(25,11,25,12)};
+  });
+  expect(layout).toEqual({lake:true,depths:['far','mid','near'],errors:[],lanes:[true,true,false],threeLanes:[true,true,true],doors:[],outlook:true,lateral:true});
+});
+
+test('7.4단계 주민이 실제로 시장 다리와 전망대 계단을 이용한다',async({page})=>{
+  await page.goto(RIVER);
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  const position=id=>page.evaluate(id=>{
+    const debug=window.FishingAquariumDebug;
+    const p=debug.npcCanvasPosition(id),c=debug.camera(),v=debug.viewport();
+    const canvas=document.querySelector('#worldCanvas').getBoundingClientRect();
+    return {x:p.x*v.width/canvas.width+c.x,y:p.y*v.height/canvas.height+c.y};
+  },id);
+  await Promise.all([
+    expect.poll(async()=>(await position('rohan')).x,{timeout:12000}).toBeGreaterThan(29*32),
+    expect.poll(async()=>(await position('yotri')).y,{timeout:12000}).toBeLessThan(7*32)
+  ]);
+});
+
+test('7.4단계 다리 위에서 물을 향해 낚시하고 아쿠아리움 출입과 저장을 유지한다',async({page})=>{
+  await page.addInitScript(key=>{
+    Math.random=()=>0;
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,absoluteMinutes:480,weather:'sunny',scene:'village',player:{x:848,y:368,dir:'down'}
+    }));
+  },RIVER_SAVE);
+  const start=new Date('2026-12-01T08:00:00Z');
+  await page.clock.install({time:start});
+  await page.clock.pauseAt(new Date(start.getTime()+1000));
+  await page.goto(RIVER);
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.player().x===848);
+  const canvas=page.locator('#worldCanvas');
+  await canvas.hover({position:{x:100,y:550}});
+  await page.mouse.down();
+  const hint=page.locator('#castDepthHint');
+  for(let i=0;i<5&&!(await hint.textContent()).includes(' · ');i++)await page.clock.runFor(17);
+  await expect(hint).toHaveText(/.+ · .+/);
+  await page.mouse.up();
+  await expect(page.locator('#toast')).toContainText('찌가 떨어졌습니다');
+  await page.clock.resume();
+  await expect(page.locator('#fishingOverlay')).toBeVisible({timeout:6000});
+  await trackFishingState(page);
+  await expect(page.locator('#fishingOverlay')).toBeHidden({timeout:12000});
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).stats.caught,RIVER_SAVE)).toBe(1);
+  await page.evaluate(key=>{
+    const save=JSON.parse(localStorage.getItem(key));
+    save.player={x:1366,y:600,dir:'up'};
+    localStorage.setItem(key,JSON.stringify(save));
+  },RIVER_SAVE);
+  // A fresh tab loads the saved position without the first tab's unload save.
+  const reopened=await page.context().newPage();
+  await reopened.goto(RIVER);
+  await reopened.waitForFunction(()=>window.FishingAquariumDebug?.camera().x>690);
+  await clickWorld(reopened,1366,540);
+  await expect.poll(()=>reopened.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
+  await clickWorld(reopened,176,728);
+  await expect.poll(()=>reopened.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+  expect(await reopened.evaluate(key=>JSON.parse(localStorage.getItem(key)).stats.caught,RIVER_SAVE)).toBe(1);
+});
+
+test('7.4단계 별도 JSON을 에디터에서 편집하고 내보낸다',async({page})=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.once('dialog',d=>d.accept());
+  await page.locator('#riverPreset').click();
+  await expect(page.locator('#status')).toContainText('굽이물 마을 프리셋을 열었습니다');
+  await expect(page.locator('#cols')).toHaveValue('64');
+  await page.getByRole('tab',{name:'지형 경계'}).click();
+  await expect(page.locator('#passageWidth')).toHaveValue('2');
+  await page.locator('#objects [data-object="custom:lake-bridge"]').click();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#delete').click();
+  await page.locator('#fit').click();
+  await page.locator('#palette').getByRole('button',{name:'돌다리',exact:true}).click();
+  await page.locator('#passageWidth').selectOption('3');
+  await page.locator('#canvas').click({position:await gridCanvasPoint(page,34,21)});
+  await expect(page.locator('#status')).toContainText('양쪽 진입 지점에 연결');
+  await page.locator('#draftName').fill('river-test');
+  await page.locator('#save').click();
+  const download=page.waitForEvent('download');
+  await page.locator('#export').click();
+  const file=await (await download).path();
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#status')).toHaveText('JSON을 불러왔습니다.');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1:river-test')));
+  expect(saved.scenes.village.objects.some(o=>o.asset==='bridge-stone'&&!o.removed&&o.h===96)).toBe(true);
+  expect(saved.scenes.village.tiles['34,21']).toBe('mid');
 });
