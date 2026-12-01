@@ -116,3 +116,24 @@ test('구형 도감은 기존 기록을 보존하며 NEW 기본값과 포스터 
   assert.equal(next.money,77);
   assert.deepEqual(next.aquarium.displayed,{carp:2});
 });
+
+test('구형 아쿠아리움은 기존 방을 부여하고 음수 방 위치를 두 번 불러와도 보존한다',()=>{
+  const {system}=harness();
+  const legacy={version:31,scene:'aquarium',money:511,player:{x:170,y:630},equipment:{rod:'wide'},
+    aquarium:{displayed:{minnow:2}},placed:[{uid:'existing',type:'smallTank',tx:18,ty:16,fish:{carp:1}}]};
+  const first=system.normalize(legacy).state;
+  assert.deepEqual(first.aquarium.rooms,[{x:0,y:0}]);
+  const expanded=system.normalize({...legacy,player:{x:-95,y:-110},
+    aquarium:{...legacy.aquarium,rooms:[{x:0,y:0},{x:0,y:-1},{x:-1,y:-1}]}}).state;
+  for(let i=0;i<2;i++){
+    assert.equal(system.save(expanded).ok,true);
+    assert.deepEqual(system.load().state,expanded);
+  }
+  assert.equal(expanded.player.x,-95);
+  assert.equal(expanded.player.y,-110);
+  assert.deepEqual(expanded.aquarium.displayed,{minnow:2});
+  assert.equal(expanded.placed[0].uid,'existing');
+  assert.deepEqual(expanded.placed[0].fish,{carp:1});
+  assert.equal(expanded.equipment.rod,'wide');
+  assert.equal(expanded.money,511);
+});

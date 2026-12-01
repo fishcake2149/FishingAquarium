@@ -216,3 +216,34 @@
 .codex-paper { position:relative; }
 .codex-art img { transform:rotate(var(--tilt)) scaleX(var(--facing,1)); }
 @media(max-height:540px) { .codex-scroll { max-height:calc(85vh - 4rem); } }
+
+/* Aquarium floor plan */
+.modal-card:has(.room-workspace) { width:min(750px,94vw); padding:1rem; }
+.room-workspace header { display:flex; gap:.55rem 1rem; align-items:center; flex-wrap:wrap; padding-right:2rem; margin-bottom:.55rem; }
+.room-workspace header h2 { margin:0; }
+.room-workspace header strong { background:#ffe7aa; color:#5d3b25; border:1px solid #a8774b; padding:.3rem .55rem; border-radius:4px; }
+.room-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.78fr); gap:.7rem; }
+.room-planner,.room-order { border:1px solid #9b704e; border-radius:5px; background:#f4deb0; padding:.55rem; color:#4a3221; }
+.room-plan { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-auto-rows:2.32rem; gap:.21rem; margin:.38rem 0; padding:.28rem; background:#79513a; border-radius:4px; }
+.room-workspace button { color:#4a3221; background:#fff0c6; border:1px solid #a07146; border-radius:3px; padding:.25rem .35rem; font-weight:700; cursor:pointer; }
+.room-workspace .room-cell { position:relative; padding:.12rem; }
+.room-workspace .room-cell.owned { background:#a6c7a9; color:#1d463c; border-color:#597e66; }
+.room-workspace .room-cell.available { background:#f0d598; color:#533421; border:1px dashed #a57649; }
+.room-cell.vacant { background:#684733; border-radius:3px; }
+.room-workspace [aria-pressed=true] { outline:2px solid #204e46; outline-offset:-3px; background:#e7bf73; }
+.room-workspace button:focus-visible { outline:2px solid #205a54; outline-offset:-2px; }
+.room-pan { display:flex; flex-wrap:wrap; gap:.22rem; }
+.room-order p { margin:.28rem 0 .5rem; }
+.room-order dl { margin:.4rem 0; }
+.room-order dl div { display:flex; justify-content:space-between; gap:.4rem; padding:.17rem 0; border-bottom:1px solid #c49d75; }
+.room-order dd { margin:0; font-weight:700; }
+.room-error { color:#7d351e; font-weight:700; }
+.room-message:empty { display:none; }
+@media(max-width:520px){.room-layout { grid-template-columns:1fr; }}
+.room-link { position:absolute; z-index:1; background:#a6c7a9; pointer-events:none; }
+.room-link[data-dx="0"] { left:42%; width:16%; height:.27rem; }
+.room-link[data-dy="-1"] { top:-.24rem; }
+.room-link[data-dy="1"] { bottom:-.24rem; }
+.room-link[data-dy="0"] { top:42%; height:16%; width:.27rem; }
+.room-link[data-dx="-1"] { left:-.24rem; }
+.room-link[data-dx="1"] { right:-.24rem; }
