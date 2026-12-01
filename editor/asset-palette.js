@@ -22,6 +22,13 @@
       entry('rock','바위',[48,36]),entry('flower','꽃',[32,32],{area:'outside'}),entry('shrub','덤불',[48,32],{area:'outside'}),
       entry('grass-tuft','풀',[30,24],{area:'outside'}),entry('planter','화단',[48,32]),entry('plant','화분',[48,48])
     ]],
+    ['terrain','지형 경계',[
+      ...[['cliff','바위 절벽'],['stone-wall','돌담'],['forest-edge','울창한 숲 경계']]
+        .map(([id,label])=>entry(id,label,null,{area:'outside',preview:'terrain-'+id,action:'tile'})),
+      water('near','얕은 물'),water('mid','중간 수심'),water('far','깊은 물'),
+      ...[['bridge-wood','나무다리'],['bridge-stone','돌다리'],['cliff-stairs','절벽 계단']]
+        .map(([id,label])=>entry(id,label,null,{area:'outside',preview:'terrain-'+id}))
+    ]],
     ['water','수역',[
       water('near','얕은 물'),water('mid','중간 수심'),water('far','깊은 물'),
       entry('aquatic-plant','물가 수초',[32,40],{area:'outside'})

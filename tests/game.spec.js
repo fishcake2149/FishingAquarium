@@ -567,7 +567,7 @@ test('Catch Bar에서 벗어난 생물은 실패 결과로 끝난다', async ({ 
 
 test('6.5단계 자산 탭, 검색, 시설 배치와 실내 타일 저장',async({page},info)=>{
   await page.goto('/editor/');
-  await expect(page.getByRole('tab')).toHaveCount(8);
+  await expect(page.getByRole('tab')).toHaveCount(9);
   page.on('dialog',dialog=>dialog.accept());
   await page.locator('#village6').click();
   const canvas=page.locator('#canvas');
@@ -869,3 +869,218 @@ for(const label of ['얕은 물','중간 수심','깊은 물']){
     expect(await page.evaluate(()=>window.FishingAquariumFishing.catchBarStyle.edgeTolerancePx)).toBe(4);
   });
 }
+
+const TERRAIN_DRAFT='/prototype/v3/?map=draft';
+async function openCrossingMap(page,passages){
+  await page.addInitScript(passages=>{
+    const terrain={'4,2':'stone-wall','4,3':'stone-wall','2,6':'forest-edge'},tiles={};
+    for(let y=0;y<12;y++){terrain['11,'+y]='cliff';tiles['6,'+y]='near';tiles['7,'+y]='far';}
+    const objects=[
+      {id:'spawn:player',x:112,y:176,w:24,h:32},
+      {id:'npc:rohan',x:112,y:176,w:26,h:36,path:[{x:432,y:176}]}
+    ];
+    if(passages)objects.push(
+      {id:'custom:test-bridge',asset:'bridge-wood',x:192,y:160,w:64,h:32,direction:'horizontal'},
+      {id:'custom:test-stairs',asset:'cliff-stairs',x:352,y:160,w:32,h:32,direction:'horizontal'}
+    );
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{
+      village:{width:512,height:384,blank:true,tiles,terrain,objects},
+      aquarium:{width:1472,height:864,objects:[]}
+    }}));
+  },passages);
+  await page.goto(TERRAIN_DRAFT);
+  await expect(page.locator('#worldCanvas')).toBeVisible();
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.player().x===112);
+}
+
+test('7.3단계 플레이어와 주민이 다리와 절벽 계단을 실제로 통과한다',async({page})=>{
+  await openCrossingMap(page,true);
+  expect(await page.evaluate(()=>{
+    const stand=window.FishingAquariumDebug.canStand;
+    return [stand(208,176),stand(368,176),stand(208,144),stand(368,144),stand(144,80),stand(80,208)];
+  })).toEqual([true,true,false,false,false,false]);
+  await page.keyboard.down('KeyD');
+  try{
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.player().x),{timeout:4200}).toBeGreaterThan(410);
+  }finally{await page.keyboard.up('KeyD');}
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.npcCanvasPosition('rohan').x),{timeout:12000}).toBeGreaterThan(400);
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village);
+  expect(saved.tiles['6,5']).toBe('near');
+  expect(saved.tiles['7,5']).toBe('far');
+  expect(saved.terrain['11,5']).toBe('cliff');
+});
+
+test('7.3단계 통로가 없으면 키보드 이동과 주민 경로가 강에 막힌다',async({page})=>{
+  await openCrossingMap(page,false);
+  await page.keyboard.down('KeyD');
+  try{
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.player().x)).toBeGreaterThan(160);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(()=>window.FishingAquariumDebug.player().x)).toBeLessThan(192);
+  }finally{await page.keyboard.up('KeyD');}
+  expect(await page.evaluate(()=>[208,368].every(x=>!window.FishingAquariumDebug.canStand(x,176)))).toBe(true);
+  const npc=await page.evaluate(()=>window.FishingAquariumDebug.npcCanvasPosition('rohan').x);
+  expect(npc).toBeLessThan(192);
+});
+
+async function gridCanvasPoint(page,x,y){
+  return page.locator('#canvas').evaluate((el,[x,y])=>{
+    const view=el.getContext('2d').getTransform();
+    return {x:view.e+view.a*(x*32+16),y:view.f+view.d*(y*32+16)};
+  },[x,y]);
+}
+
+test('7.3단계 지형 브러시·외곽 경고·통로 삭제와 JSON 왕복',async({page},info)=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.once('dialog',d=>d.accept());
+  await page.locator('#traversalPreset').click();
+  await page.getByRole('tab',{name:'지형 경계'}).click();
+  await page.locator('#showHit').uncheck();await page.locator('#showZones').uncheck();
+  await page.screenshot({path:info.outputPath('terrain-editor.png')});
+  const palette=page.locator('#palette');
+  const canvas=page.locator('#canvas');
+  await palette.getByRole('button',{name:'바위 절벽'}).locator('img').evaluate(img=>img.decode());
+  await palette.getByRole('button',{name:'바위 절벽'}).click();
+  const start=await gridCanvasPoint(page,3,2);
+  const corner=await gridCanvasPoint(page,6,2);
+  const end=await gridCanvasPoint(page,6,4);
+  const box=await canvas.boundingBox();
+  await page.mouse.move(box.x+start.x,box.y+start.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x+corner.x,box.y+corner.y,{steps:6});
+  await page.mouse.move(box.x+end.x,box.y+end.y,{steps:5});
+  await page.mouse.up();
+  const read=async()=>{
+    await page.locator('#save').click();
+    return page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village);
+  };
+  const painted=await read();
+  for(const key of ['3,2','4,2','5,2','6,2','6,3','6,4'])expect(painted.terrain[key]).toBe('cliff');
+  await page.locator('#tileTool').selectOption('erase');
+  await canvas.click({position:corner});
+  expect((await read()).terrain['6,2']).toBeUndefined();
+  await page.locator('#undo').click();
+  expect((await read()).terrain['6,2']).toBe('cliff');
+
+  await page.locator('#borderKind').selectOption('forest-edge');
+  const confirmation=page.waitForEvent('dialog');
+  const border=page.locator('#makeBorder').click();
+  const dialog=await confirmation;
+  expect(dialog.message()).toContain('겹칩니다');
+  await dialog.dismiss();await border;
+  expect((await read()).terrain['0,0']).toBeUndefined();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#makeBorder').click();
+  const bordered=await read();
+  expect(bordered.terrain['0,0']).toBe('forest-edge');
+  expect(bordered.terrain['39,27']).toBe('forest-edge');
+  expect([bordered.width,bordered.height]).toEqual([1280,896]);
+  expect(bordered.objects).toEqual(painted.objects);
+  await page.locator('#tileKind').selectOption('forest-edge');
+  await page.locator('#tileTool').selectOption('erase');
+  await canvas.click({position:await gridCanvasPoint(page,0,0)});
+  expect((await read()).terrain['0,0']).toBeUndefined();
+  await page.locator('#undo').click();
+  await page.locator('#undo').click();
+  expect((await read()).terrain['0,0']).toBeUndefined();
+  await page.locator('#redo').click();
+  expect((await read()).terrain['0,0']).toBe('forest-edge');
+  await page.locator('#undo').click();
+
+  await page.locator('#objects [data-object="custom:demo-bridge-wood"]').click();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#delete').click();
+  const removed=await read();
+  expect(removed.objects.find(o=>o.id==='custom:demo-bridge-wood').removed).toBe(true);
+  expect(removed.tiles).toEqual(painted.tiles);
+  await page.locator('#fit').click();
+  await palette.getByRole('button',{name:'나무다리'}).click();
+  await canvas.click({position:await gridCanvasPoint(page,32,14)});
+  await expect(page.locator('#status')).toContainText('양쪽 진입 지점에 연결');
+  const edited=await read();
+  expect(edited.objects.some(o=>o.asset==='bridge-wood'&&!o.removed)).toBe(true);
+  const exported=page.waitForEvent('download');
+  await page.locator('#export').click();
+  const file=await (await exported).path();
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('저장한 초안');
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#status')).toHaveText('JSON을 불러왔습니다.');
+  expect(await read()).toEqual(edited);
+});
+
+test('7.3단계 아쿠아리움 충돌 자동 비례와 수동 유지 및 출입',async({page})=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.once('dialog',d=>d.accept());
+  await page.locator('#village6').click();
+  await page.locator('#objects [data-object="building:aquarium"]').click();
+  const props=page.locator('#properties');
+  const width=props.getByLabel('너비',{exact:true});
+  const mode=props.getByLabel('충돌 크기 모드');
+  const hitWidth=props.getByLabel('충돌 너비');
+  const hitX=props.getByLabel('충돌 X');
+  await expect(mode).toHaveValue('auto');
+  await width.fill('472');await width.press('Tab');
+  await expect(hitWidth).toHaveValue('456');
+  await expect(hitX).toHaveValue('8');
+  await mode.selectOption('manual');
+  await expect(hitWidth).toHaveValue('456');
+  await width.fill('430');await width.press('Tab');
+  await expect(hitWidth).toHaveValue('456');
+  await hitWidth.fill('404');await hitWidth.press('Tab');
+  await page.locator('#save').click();
+  await page.evaluate(()=>localStorage.setItem('fishingAquarium_mapPlay_v1',JSON.stringify({
+    version:31,absoluteMinutes:540,scene:'village',player:{x:641,y:316,dir:'up'}
+  })));
+  await page.goto(TERRAIN_DRAFT);
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.canStand(641,315))).toBe(true);
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.canStand(641,246))).toBe(false);
+  await clickWorld(page,641,259);
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
+  await clickWorld(page,176,728);
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.player().x)).toBeCloseTo(641,0);
+});
+
+test('7.3단계 세로 돌다리에서 이동하고 옆으로 물에 진입할 수 없다',async({page})=>{
+  await page.addInitScript(()=>{
+    const tiles={};
+    for(let x=0;x<16;x++){tiles[x+',4']='near';tiles[x+',5']='mid';}
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{
+      village:{width:512,height:384,blank:true,tiles,objects:[
+        {id:'spawn:player',x:240,y:80,w:24,h:32},
+        {id:'custom:vertical',asset:'bridge-stone',x:224,y:128,w:32,h:64,direction:'vertical'}
+      ]},aquarium:{width:1472,height:864,objects:[]}
+    }}));
+  });
+  await page.goto(TERRAIN_DRAFT);
+  await page.keyboard.down('KeyS');
+  try{
+    await page.waitForFunction(()=>window.FishingAquariumDebug?.player().y>144);
+  }finally{await page.keyboard.up('KeyS');}
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(320);
+  await page.keyboard.up('KeyD');
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.player().x)).toBeLessThan(256);
+  await page.keyboard.down('KeyS');
+  try{
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.player().y)).toBeGreaterThan(225);
+  }finally{await page.keyboard.up('KeyS');}
+});
+
+test('7.3단계 막힌 진입로와 겹친 통로를 비활성화한다',async({page})=>{
+  await page.goto(VILLAGE6);
+  const result=await page.evaluate(()=>{
+    const traversal=window.FishingAquariumTraversal;
+    const bridge={id:'custom:a',asset:'bridge-wood',direction:'horizontal',x:96,y:96,w:64,h:32};
+    const map={width:512,height:384,tiles:{'3,3':'near','4,3':'far'}};
+    const open=traversal.compile(map,[bridge]);
+    const blocked=traversal.compile(map,[bridge],{occupied:x=>x===5});
+    const overlap=traversal.compile(map,[bridge,{...bridge,id:'custom:b'}]);
+    return {open:open.crossings.size,blocked:blocked.errors.has(bridge.id),waterRestored:blocked.blocked(3,3),
+      overlap:overlap.errors.size,leavesSide:open.canStep(3,3,3,4)};
+  });
+  expect(result).toEqual({open:2,blocked:true,waterRestored:true,overlap:2,leavesSide:false});
+});
