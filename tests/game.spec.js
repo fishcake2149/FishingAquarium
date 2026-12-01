@@ -755,3 +755,117 @@ for (const debug of [false,true]) {
     }
   });
 }
+
+test('7.2단계 물 타일이 모서리·수심 경계·좁은 물길을 연결한다',async({page})=>{
+  await page.goto(VILLAGE6);
+  const result=await page.evaluate(async()=>{
+    await window.FishingAquariumWater.ready;
+    const map=window.FishingAquariumMap;
+    const canvas=document.createElement('canvas');
+    canvas.width=192;canvas.height=160;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.imageSmoothingEnabled=false;
+    const fixture={width:192,height:160,tiles:{
+      '1,0':'near','2,0':'near','3,0':'mid','4,0':'far',
+      '1,1':'near','2,1':'near','3,1':'mid','4,1':'far',
+      '2,2':'near','2,3':'near','3,3':'near','4,4':'near'
+    }};
+    const draw=time=>{
+      ctx.clearRect(0,0,192,160);map.drawTiles(ctx,fixture,0,0,undefined,true,time);
+      return canvas.toDataURL();
+    };
+    const still=draw(null),stable=draw(null)===still;
+    const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);
+    const endpoints=[[95,45],[96,45],[127,45],[128,45]].map(([x,y])=>pixel(x,y));
+    const centers=[[80,48],[112,48],[144,48]].map(([x,y])=>pixel(x,y));
+    const shape=[[70,80],[80,80],[48,80],[144,144],[128,127],[0,0]].map(([x,y])=>pixel(x,y)[3]);
+    const waterMotion=draw(0)!==draw(1380);
+    const broad={width:4096,height:4096,tiles:{}};
+    for(let y=0;y<128;y++)for(let x=0;x<128;x++)broad.tiles[x+','+y]='far';
+    let count=0;
+    const original=ctx.drawImage.bind(ctx);
+    ctx.drawImage=(...args)=>{count++;return original(...args);};
+    map.drawTiles(ctx,broad,3200,3200,undefined,true,0);
+    return {stable,waterMotion,endpoints,centers,shape,count};
+  });
+  expect(result.stable).toBe(true);
+  expect(result.waterMotion).toBe(true);
+  expect(result.shape).toEqual([255,255,0,255,0,0]);
+  expect(result.centers[0][1]).toBeGreaterThan(result.centers[1][1]);
+  expect(result.centers[1][1]).toBeGreaterThan(result.centers[2][1]);
+  for(const [a,b] of [[0,1],[2,3]])for(let i=0;i<3;i++){
+    expect(Math.abs(result.endpoints[a][i]-result.endpoints[b][i])).toBeLessThan(12);
+  }
+  expect(result.count).toBeGreaterThanOrEqual(30);
+  expect(result.count).toBeLessThanOrEqual(60);
+});
+
+test('7.2단계 수역 브러시 미리보기·지우기·실행 취소·JSON 왕복',async({page})=>{
+  await page.goto('/editor/');
+  await expect(page.locator('#status')).toContainText('기준 맵을 열었습니다');
+  page.on('dialog',d=>d.accept());
+  await page.locator('#newMap').click();
+  await page.getByRole('tab',{name:'수역'}).click();
+  const canvas=page.locator('#canvas');
+  for(const [name,x] of [['얕은 물',260],['중간 수심',285],['깊은 물',310]]){
+    const asset=page.locator('#palette').getByRole('button',{name,exact:true});
+    await asset.locator('img').evaluate(img=>img.decode());
+    await asset.click();
+    await canvas.click({position:{x,y:150}});
+  }
+  await page.locator('#save').click();
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1')).scenes.village.tiles);
+  const tiles=await read();
+  expect(Object.values(tiles).sort()).toEqual(['far','mid','near']);
+  await page.locator('#tileTool').selectOption('erase');
+  await canvas.click({position:{x:285,y:150}});
+  await page.locator('#save').click();
+  expect(Object.values(await read()).sort()).toEqual(['far','near']);
+  await page.locator('#undo').click();
+  await page.locator('#save').click();
+  expect(await read()).toEqual(tiles);
+  await page.locator('#redo').click();
+  await page.locator('#save').click();
+  expect(Object.values(await read()).sort()).toEqual(['far','near']);
+  await page.locator('#undo').click();
+  const download=page.waitForEvent('download');
+  await page.locator('#export').click();
+  const file=await (await download).path();
+  await page.locator('#newMap').click();
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#status')).toHaveText('JSON을 불러왔습니다.');
+  await page.locator('#save').click();
+  expect(await read()).toEqual(tiles);
+});
+
+for(const label of ['얕은 물','중간 수심','깊은 물']){
+  test('7.2단계 새 마을 물가 충돌과 '+label+' 캐스팅',async({page})=>{
+    await page.addInitScript(()=>{
+      Math.random=()=>0;
+      localStorage.setItem('fishingAquarium_village6',JSON.stringify({
+        version:31,absoluteMinutes:480,weather:'sunny',scene:'village',player:{x:878,y:480,dir:'right'}
+      }));
+    });
+    const start=new Date('2026-12-01T08:00:00Z');
+    await page.clock.install({time:start});
+    await page.clock.pauseAt(new Date(start.getTime()+1000));
+    await page.goto(VILLAGE6);
+    const stand=await page.evaluate(()=>{
+      const debug=window.FishingAquariumDebug;
+      return [debug.canStand(878,480),debug.canStand(944,480),debug.canStand(1008,480),debug.canStand(1072,480)];
+    });
+    expect(stand).toEqual([true,false,false,false]);
+    await page.locator('#worldCanvas').hover({position:{x:1000,y:360}});
+    await page.mouse.down();
+    const hint=page.locator('#castDepthHint');
+    for(let step=0;step<34&&!(await hint.textContent()).startsWith(label);step++){
+      await page.clock.runFor(17);
+    }
+    await expect(hint).toContainText(label);
+    await page.mouse.up();
+    await expect(page.locator('#toast')).toContainText(label+'에 찌가 떨어졌습니다');
+    await page.clock.runFor(3200);
+    await expect(page.locator('#fishingOverlay')).toBeVisible({timeout:6000});
+    expect(await page.evaluate(()=>window.FishingAquariumFishing.catchBarStyle.edgeTolerancePx)).toBe(4);
+  });
+}

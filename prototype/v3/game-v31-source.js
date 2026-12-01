@@ -3,6 +3,10 @@
 
 const {TILE,CONFIG:BASE_CONFIG,BAR_ACCEL,WEATHER,DEPTH,SPECIES,ITEMS,RODS,BOBBERS,BUILD_DEFS}=window.FishingAquariumData;
 const MAP=window.FishingAquariumMap;
+const WATER=window.FishingAquariumWater;
+const pondBoundaryScale=MAP.pondBoundaryScale;
+const animateWater=new URLSearchParams(location.search).get('water')!=='static'&&
+  !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mapMode=new URLSearchParams(location.search).get('map');
 let editedMap=null;
 if(mapMode==='village6')editedMap=MAP.validate(MAP.villagePreset());
@@ -214,7 +218,6 @@ const decoRand=seeded(2219451);
 const grassTufts=Array.from({length:520},()=>({x:decoRand()*CONFIG.villageCols*TILE,y:decoRand()*CONFIG.villageRows*TILE,t:decoRand()}));
 const flowerPatches=Array.from({length:120},()=>({x:decoRand()*CONFIG.villageCols*TILE,y:(6+decoRand()*(CONFIG.villageRows-8))*TILE,c:decoRand()>.5?'#f2b7c7':'#d9b1e5'}));
 const trees=Array.from({length:62},(_,i)=>({x:(3+decoRand()*(CONFIG.villageCols-6))*TILE,y:(5+decoRand()*(CONFIG.villageRows-7))*TILE,blossom:i%3!==0,s:.85+(i%5)*.05})).filter(t=>pondNormRaw(t.x,t.y)>1.12&&!buildings.some(b=>rectContains(tileRect(b),t.x,t.y,50))&&!pathTiles.has(`${Math.floor(t.x/TILE)},${Math.floor(t.y/TILE)}`)&&!roadTiles.has(`${Math.floor(t.x/TILE)},${Math.floor(t.y/TILE)}`));
-const waterSparkles=Array.from({length:86},()=>({a:decoRand()*Math.PI*2,r:.10+decoRand()*.84,p:decoRand()*Math.PI*2}));
 const collisionTrees=trees.filter(t=>{
   const tx=Math.floor(t.x/TILE),ty=Math.floor(t.y/TILE);
   for(let y=ty-1;y<=ty+1;y++)for(let x=tx-1;x<=tx+1;x++){
@@ -222,15 +225,13 @@ const collisionTrees=trees.filter(t=>{
   }
   return true;
 });
-function pondBoundaryScale(a){return 1+.075*Math.sin(a*3+.55)+.048*Math.sin(a*5-1.15)+.032*Math.sin(a*9+.9)+.018*Math.sin(a*13-2.2)}
-function pondNormRaw(x,y){const nx=(x-pond.cx)/pond.rx,ny=(y-pond.cy)/pond.ry,a=Math.atan2(ny,nx),base=Math.hypot(nx,ny);return base/pondBoundaryScale(a)}
+function pondNormRaw(x,y){return MAP.pondDistance(pond,x,y)}
 const pondNorm=pondNormRaw;
-function getWaterDepth(x,y){if(state.scene!=='village')return null;const tile=tileAt(x,y);if(tile)return wet(tile)?tile:null;if(noOriginalPond())return null;const n=pondNorm(x,y);if(n>1)return null;if(n>=.72)return'near';if(n>=.42)return'mid';return'far'}
+function getWaterDepth(x,y){if(state.scene!=='village')return null;const tile=tileAt(x,y);if(tile)return wet(tile)?tile:null;return noOriginalPond()?null:MAP.pondDepth(pond,x,y)}
 const shoreRand=seeded(913731);
 const shoreReeds=Array.from({length:58},()=>{const a=shoreRand()*Math.PI*2,sc=pondBoundaryScale(a)*(.94+shoreRand()*.045);return{x:pond.cx+Math.cos(a)*pond.rx*sc,y:pond.cy+Math.sin(a)*pond.ry*sc,h:8+shoreRand()*12}});
 const shoreStones=Array.from({length:31},()=>{const a=shoreRand()*Math.PI*2,sc=pondBoundaryScale(a)*(1.005+shoreRand()*.035);return{x:pond.cx+Math.cos(a)*pond.rx*sc,y:pond.cy+Math.sin(a)*pond.ry*sc,s:5+shoreRand()*9}});
 const lilyPads=Array.from({length:23},()=>{const a=shoreRand()*Math.PI*2,rr=.15+shoreRand()*.78,sc=pondBoundaryScale(a)*rr;return{x:pond.cx+Math.cos(a)*pond.rx*sc,y:pond.cy+Math.sin(a)*pond.ry*sc,s:5+shoreRand()*7,flower:shoreRand()>.72}});
-const pondRipples=Array.from({length:13},()=>{const a=shoreRand()*Math.PI*2,rr=.15+shoreRand()*.72,sc=pondBoundaryScale(a)*rr;return{x:pond.cx+Math.cos(a)*pond.rx*sc,y:pond.cy+Math.sin(a)*pond.ry*sc,p:shoreRand()*Math.PI*2}});
 function playerTouchesPond(x,y,r=18){const d=r*.72;return [[0,0],[r,0],[-r,0],[0,r],[0,-r],[d,d],[d,-d],[-d,d],[-d,-d]].some(([ox,oy])=>waterBlocks(x+ox,y+oy))}
 function isSolidVillage(x,y,r=10){const z=sceneSize();if(x-r<0||y-r<0||x+r>z.w||y+r>z.h)return true;if(!playerFitsVillageLand(x,y,Math.max(12,r)))return true;if(playerTouchesPond(x,y,Math.max(17,r)))return true;if(customSolid('village',x,y,r)||buildings.some(b=>hitsEdited(b,x,y,r,tileRect(b))))return true;if(rocks.some(o=>hitsEdited(o,x,y,r,o)))return true;if(nearTreeTrunk(x,y,r))return true;if(!villageEdit?.blank&&circleRectHit(x,y,r,busShelter))return true;return false}
 
@@ -435,7 +436,8 @@ function drawConifer(t){
   ctx.fillStyle='rgba(136,166,132,.23)';ctx.fillRect(x-5*s,y-26*s,3*s,25*s);ctx.restore();
 }
 function drawVillageGround(){
-  if(villageEdit?.blank){MAP.drawFloor(ctx,'grass',{x:0,y:0,w:villageEdit.width,h:villageEdit.height},camera.x,camera.y);MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,'grass');return;}
+  const waterTime=animateWater?performance.now():null;
+  if(villageEdit?.blank){MAP.drawFloor(ctx,'grass',{x:0,y:0,w:villageEdit.width,h:villageEdit.height},camera.x,camera.y);MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,'grass',true,waterTime);return;}
   ctx.fillStyle='#3f5f49';ctx.fillRect(0,0,VIEW.w,VIEW.h);
   ctx.save();ctx.translate(-camera.x,-camera.y);ctx.fillStyle='#304c3d';for(let x=-180;x<CONFIG.villageCols*TILE+260;x+=320){ctx.beginPath();ctx.moveTo(x,270);ctx.lineTo(x+95,90+(Math.abs(x/320)%3)*34);ctx.lineTo(x+190,150);ctx.lineTo(x+340,270);ctx.closePath();ctx.fill()}ctx.restore();
   for(const t of darkForest)drawConifer(t);
@@ -448,16 +450,15 @@ function drawVillageGround(){
   for(const g of grassTufts){if(!isVillageLandPoint(g.x,g.y)||pondNorm(g.x,g.y)<1.12)continue;if(pathTiles.has(`${Math.floor(g.x/TILE)},${Math.floor(g.y/TILE)}`))continue;ctx.fillStyle=g.t>.65?'#628f58':'#70a063';ctx.fillRect(Math.round(g.x),Math.round(g.y),2,5);ctx.fillRect(Math.round(g.x+4),Math.round(g.y+2),2,4)}
   for(const f of flowerPatches){if(f.editorArt){const o=f.editorArt;ctx.fillStyle=f.c;ctx.fillRect(o.x,o.y,o.w,o.h);continue;}if(!isVillageLandPoint(f.x,f.y)||pondNorm(f.x,f.y)<1.1)continue;if(pathTiles.has(`${Math.floor(f.x/TILE)},${Math.floor(f.y/TILE)}`))continue;ctx.fillStyle='#4e7d4e';ctx.fillRect(Math.round(f.x),Math.round(f.y),2,7);ctx.fillStyle=f.c;ctx.fillRect(Math.round(f.x-2),Math.round(f.y-2),6,4)}
   ctx.restore();
-  if(!noOriginalPond())drawPond();MAP.drawTiles(ctx,villageEdit,camera.x,camera.y);drawBusStop();
+  const original=noOriginalPond()?null:pond;
+  if(original)drawPond(waterTime);
+  MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,undefined,true,waterTime,original);drawBusStop();
 }
-function pondScreenPath(scale=1){ctx.beginPath();const steps=112;for(let i=0;i<=steps;i++){const a=i/steps*Math.PI*2,edge=pondBoundaryScale(a)*scale,x=pond.cx+Math.cos(a)*pond.rx*edge-camera.x,y=pond.cy+Math.sin(a)*pond.ry*edge-camera.y;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath()}
-function drawPond(){
-  pondScreenPath(1.025);ctx.fillStyle='#4c6d50';ctx.fill();pondScreenPath(1);ctx.fillStyle='#87cfc2';ctx.fill();pondScreenPath(.72);ctx.fillStyle='#559fb2';ctx.fill();pondScreenPath(.42);ctx.fillStyle='#316782';ctx.fill();
-  pondScreenPath(1);ctx.strokeStyle='rgba(226,244,213,.62)';ctx.lineWidth=3;ctx.stroke();pondScreenPath(.72);ctx.strokeStyle='rgba(205,240,234,.27)';ctx.lineWidth=2;ctx.stroke();pondScreenPath(.42);ctx.strokeStyle='rgba(20,67,91,.28)';ctx.stroke();
+function drawPond(waterTime){
+  WATER.drawLegacy(ctx,pond,camera.x,camera.y,waterTime);
   for(const st of shoreStones){const q=w2s(st.x,st.y);ctx.fillStyle='#43534d';ctx.beginPath();ctx.ellipse(q.x,q.y,st.s,st.s*.56,-.2,0,Math.PI*2);ctx.fill();ctx.fillStyle='#67756d';ctx.fillRect(q.x-st.s*.45,q.y-st.s*.3,st.s*.8,2)}
   for(const r of shoreReeds){const q=w2s(r.x,r.y);ctx.strokeStyle='#537d4d';ctx.lineWidth=2;for(let i=-1;i<=1;i++){ctx.beginPath();ctx.moveTo(q.x+i*3,q.y+4);ctx.lineTo(q.x+i*4-2,q.y-r.h+i*2);ctx.stroke()}ctx.fillStyle='#6e8b50';ctx.fillRect(q.x+2,q.y-r.h-4,3,7)}
   for(const l of lilyPads){const q=w2s(l.x,l.y);ctx.fillStyle='#4e9569';ctx.beginPath();ctx.ellipse(q.x,q.y,l.s,l.s*.55,-.15,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(34,91,70,.55)';ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x+l.s*.8,q.y-1);ctx.stroke();if(l.flower){ctx.fillStyle='#f0bfd1';ctx.fillRect(q.x-2,q.y-3,5,5)}}
-  ctx.save();ctx.globalAlpha=.34;ctx.strokeStyle='#e7fbef';ctx.lineWidth=2;for(const sp of waterSparkles){const a=sp.a+state.absoluteMinutes*.0018+sp.p,edge=pondBoundaryScale(a),x=pond.cx+Math.cos(a)*pond.rx*edge*sp.r-camera.x,y=pond.cy+Math.sin(a)*pond.ry*edge*sp.r-camera.y;ctx.beginPath();ctx.moveTo(x-7,y);ctx.lineTo(x+7,y);ctx.stroke()}for(const rp of pondRipples){const q=w2s(rp.x,rp.y),pulse=4+((performance.now()/240+rp.p*8)%14);ctx.beginPath();ctx.ellipse(q.x,q.y,pulse,pulse*.45,0,0,Math.PI*2);ctx.stroke()}ctx.restore();
 }
 function drawBusStop(){const s=w2s(busShelter.x,busShelter.y),L=lighting();if(ART.draw(ctx,'bus-stop',s.x,s.y-20,busShelter.w,100))return;ctx.fillStyle=`rgba(40,42,31,${shadowAlpha()})`;ctx.fillRect(s.x+L.shadowLen,s.y+48,busShelter.w,36);ctx.fillStyle='#6b4a30';ctx.fillRect(s.x,s.y+31,busShelter.w,8);ctx.fillRect(s.x+8,s.y+39,7,56);ctx.fillRect(s.x+busShelter.w-15,s.y+39,7,56);ctx.fillStyle='#d6bd82';ctx.fillRect(s.x+30,s.y+66,80,9);ctx.fillStyle='#294d63';ctx.fillRect(s.x+busShelter.w+12,s.y+2,7,94);ctx.fillStyle='#f3e3a9';ctx.fillRect(s.x+busShelter.w-3,s.y+2,37,28);pixelText('BUS',s.x+busShelter.w+15,s.y+21,9,'#294d63','center');pixelText('버스정류장',s.x+busShelter.w*.5,s.y+116,9,'#fff0bd','center')}
 function drawBuilding(b){

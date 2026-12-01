@@ -2,7 +2,7 @@
   'use strict';
   const entry=(id,label,size,{area='both',preview=id,action='object'}={})=>({id,label,size,area,preview,action});
   const floor=(id,label,area='both')=>entry(id,label,null,{area,preview:'tile-'+id,action:'tile'});
-  const water=(id,label)=>entry(id,label,null,{area:'outside',preview:null,action:'tile'});
+  const water=(id,label)=>entry(id,label,null,{area:'outside',preview:'water-'+id,action:'tile'});
   const resident=(id,label,preview='player')=>entry('npc:'+id,label,[26,36],{area:'outside',preview});
   const categories=[
     ['floor','바닥',[floor('grass','잔디'),floor('dirt','흙길'),floor('stone','돌길'),floor('sand','모래'),floor('wood','나무 바닥'),floor('ceramic','실내 타일')]],
