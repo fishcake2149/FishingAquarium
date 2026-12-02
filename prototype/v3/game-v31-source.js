@@ -711,7 +711,7 @@ function openAquariumStatus(){
   const tanks=state.placed.filter(p=>BUILD_DEFS[p.type]?.capacity);
   const stored=state.placed.filter(p=>p.stored);
   const count=(fish,capacity)=>`${displayedTotal(fish||{})}/${capacity}마리`;
-  openModal('aquarium',`<h2 class="panel-title">🐠 아쿠아리움 관리</h2>
+  openModal('aquarium',`<h2 class="panel-title">🐠 아쿠아리움 상태 및 관리</h2>
     <div class="panel-grid">
       <section class="panel-card"><b>전시 및 수조 관리</b>
         <p>메인 수조 · ${count(a.displayed,a.mainTankCapacity)}</p>
@@ -723,7 +723,7 @@ function openAquariumStatus(){
       </section>
       <section class="panel-card"><b>운영 정보</b>
         <p>${a.isOpen?'운영 중':'준비 중'} · 전시 ${displayedAllTotal()}마리 · 평판 ${reputation()}</p>
-        <p>오늘 ${a.todayVisitors}명 · 정산 대기 ${a.todayTicketRevenue}G</p>
+        <p>오늘 방문 ${a.todayVisitors}명 · 정산 대기 ${a.todayTicketRevenue}G</p>
         <p>누적 입장 ${a.totalVisitors}명 · 입장 포기 ${a.turnedAway}명</p>
         ${last?`<p>최근 정산 ${last.day}일 · ${last.visitors}명 · 순수익 ${last.net}G</p>`:''}
         <div class="manager-row"><button aria-label="입장료 내리기" data-action="ticketMinus">−</button>
