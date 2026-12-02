@@ -73,4 +73,10 @@ for pos in (1424,1728):
     village['objects'].append({'id':f'custom:lookout-rail-{pos}','asset':'fence',
         'x':pos,'y':104,'w':80,'h':28,'collision':{'x':4,'y':13,'w':72,'h':6}})
 
+aquarium = world['scenes']['aquarium']
+aquarium.update(width=768, height=512)
+lobby = {'custom:waiting-bench': (80, 326), 'custom:lobby-plant': (601, 297), 'custom:lobby-rug': (277, 345)}
+for fixture in aquarium['objects']:
+    fixture['x'], fixture['y'] = lobby[fixture['id']]
+
 (maps / 'river-renewed.json').write_text(json.dumps(world, ensure_ascii=False, indent=2) + '\n')

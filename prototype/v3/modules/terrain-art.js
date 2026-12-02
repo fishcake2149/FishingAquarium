@@ -97,6 +97,13 @@
           const column=lanes===1?1:lane===0?0:lane===lanes-1?2:1;
           ctx.drawImage(study,column*16,0,16,16,-16,-16,32,32);
         }else deck(ctx,o.asset,lane,lanes,section,sections,scene.theme);
+        if(!invalid&&scene.theme==='renewed'&&(section===0||section===sections-1)){
+          // Mark the land-facing sill in local passage coordinates; the
+          // bridge and stairs use different longitudinal axes.
+          ctx.fillStyle=study?'#e0ccb0':'#6e68537a';
+          if(o.asset==='cliff-stairs')ctx.fillRect(-16,section===0?-16:14,32,2);
+          else ctx.fillRect(section===0?-16:14,-16,2,32);
+        }
         ctx.restore();
       }
       ctx.restore();

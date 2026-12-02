@@ -4878,14 +4878,14 @@
       "theme": "renewed"
     },
     "aquarium": {
-      "width": 1472,
-      "height": 864,
+      "width": 768,
+      "height": 512,
       "objects": [
         {
           "id": "custom:waiting-bench",
           "asset": "bench",
-          "x": 159,
-          "y": 516,
+          "x": 80,
+          "y": 326,
           "w": 85,
           "h": 47,
           "collision": {
@@ -4898,8 +4898,8 @@
         {
           "id": "custom:lobby-plant",
           "asset": "plant",
-          "x": 645,
-          "y": 475,
+          "x": 601,
+          "y": 297,
           "w": 44,
           "h": 55,
           "collision": {
@@ -4912,8 +4912,8 @@
         {
           "id": "custom:lobby-rug",
           "asset": "rug",
-          "x": 334,
-          "y": 577,
+          "x": 277,
+          "y": 345,
           "w": 181,
           "h": 88,
           "collision": null

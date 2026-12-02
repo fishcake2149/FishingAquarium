@@ -2219,3 +2219,82 @@ test('8.1-B 별도 저장 키와 에디터 JSON에 리뉴얼 표현이 유지된
   await page.locator('#file').setInputFiles(file);
   await expect(page.locator('#status')).toContainText('JSON');
 });
+
+test('8.1-C 갱신된 마을에서 관리 탭으로 수조·운영·확장에 접근한다',async({page})=>{
+  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({
+    version:31,scene:'village',absoluteMinutes:600,money:1000,
+    story:{firstTankRepaired:true,stage:3},aquarium:{displayed:{minnow:2},ticketPrice:5}
+  })),RENEWED_SAVE);
+  await page.goto(RENEWED);
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug?.aquariumSize())).toEqual({cols:24,rows:16});
+  await page.locator('[data-panel="aquarium"]').click();
+  const panel=page.locator('#modalContent');
+  await expect(panel).toContainText('2/10마리');
+  await panel.getByRole('button',{name:'입장료 올리기'}).click();
+  await expect(panel).toContainText('입장료 6G');
+  await panel.getByRole('button',{name:'메인 수조 관리'}).click();
+  await expect(panel).toContainText('메인 수조');
+  await expect(page.locator('.tank-workspace')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-panel="aquarium"]').click();
+  await panel.getByRole('button',{name:'확장 관리'}).click();
+  const plan=page.locator('.room-workspace');
+  for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]])await buyRoom(plan,x,y);
+  const persisted=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
+  expect(persisted.aquarium.rooms).toHaveLength(5);
+  expect(persisted.aquarium.displayed.minnow).toBe(2);
+  expect(persisted.money).toBe(0);
+});
+
+test('8.1-C 구형 32×20 저장을 보존하며 좁은 공간과 확장 방에 복구한다',async({page})=>{
+  const legacy={version:31,scene:'aquarium',absoluteMinutes:600,money:725,
+    player:{x:1160,y:510,dir:'up'},story:{firstTankRepaired:true,stage:3},
+    aquarium:{layoutSize:[32,20],rooms:[{x:0,y:0},{x:1,y:0}],displayed:{minnow:2},totalVisitors:6},
+    placed:[{uid:'old-origin',type:'smallTank',tx:27,ty:14,rot:0,fish:{carp:2}},
+      {uid:'old-east',type:'smallTank',tx:38,ty:8,rot:1,fish:{minnow:1}}]};
+  await page.addInitScript(({key,legacy})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(legacy));
+  },{key:RENEWED_SAVE,legacy});
+  await page.goto(RENEWED);
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  const persist=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
+  await expect.poll(async()=>(await persist()).aquarium.layoutSize,{timeout:10000}).toEqual([24,16]);
+  const first=await persist();
+  expect(first.placed.map(p=>[p.uid,p.fish])).toEqual(legacy.placed.map(p=>[p.uid,p.fish]));
+  expect(first.placed[0].tx).toBeLessThan(24);
+  expect(first.placed[1].tx).toBeGreaterThanOrEqual(24);
+  expect(first.aquarium.rooms).toEqual(legacy.aquarium.rooms);
+  expect(first.aquarium.displayed).toEqual(legacy.aquarium.displayed);
+  expect(first.aquarium.totalVisitors).toBe(6);
+  expect(first.money).toBe(725);
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key+':before-24x16')),RENEWED_SAVE)).toEqual(legacy);
+  await page.reload();
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  expect((await persist()).placed).toEqual(first.placed);
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.saveStatus().migrated)).toBe(false);
+});
+
+test('8.1-C 공간이 부족한 구형 가구와 생물은 탭에서 복구 가능하게 남는다',async({page})=>{
+  await page.addInitScript(key=>{
+    if(localStorage.getItem(key))return;
+    localStorage.setItem(key,JSON.stringify({version:31,scene:'aquarium',absoluteMinutes:600,
+      player:{x:176,y:700,dir:'up'},
+      aquarium:{layoutSize:[46,27],displayed:{minnow:2}},
+      placed:Array.from({length:100},(_,i)=>({type:'smallTank',uid:'saved-'+i,tx:32,ty:19,rot:0,fish:{carp:1}}))
+    }));
+  },RENEWED_SAVE);
+  await page.goto(RENEWED);
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(page.getByRole('button',{name:'다시 배치'}).first()).toBeVisible();
+  const save=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
+  await expect.poll(async()=>(await save()).aquarium.layoutSize,{timeout:10000}).toEqual([24,16]);
+  const snapshot=await save();
+  expect(snapshot.placed).toHaveLength(100);
+  expect(snapshot.placed.filter(p=>p.stored).length).toBeGreaterThan(0);
+  expect(snapshot.placed.every(p=>p.fish.carp===1)).toBe(true);
+  expect(new Set(snapshot.placed.map(p=>p.uid)).size).toBe(100);
+  await page.reload();
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(page.getByRole('button',{name:'다시 배치'}).first()).toBeVisible();
+  expect((await save()).placed).toEqual(snapshot.placed);
+});
