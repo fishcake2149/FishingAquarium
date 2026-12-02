@@ -71,6 +71,7 @@
       const state = {
         ...d,
         version: config.saveVersion,
+        ...(config.developerMode?{developerSettlementIndex:integer(s.developerSettlementIndex,-1,-1)}:{}),
         absoluteMinutes,
         day: Math.floor(absoluteMinutes / 1440) + 1,
         minute: ((absoluteMinutes % 1440) + 1440) % 1440,

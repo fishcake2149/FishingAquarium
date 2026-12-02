@@ -6,7 +6,11 @@ const MAP=window.FishingAquariumMap;
 const WATER=window.FishingAquariumWater;
 const TRAVERSAL=window.FishingAquariumTraversal;
 const COLLISION=window.FishingAquariumCollision;
-const collisionDebug=new URLSearchParams(location.search).get('collisionDebug')==='1';
+const launchOptions=new URLSearchParams(location.search);
+const developerMode=launchOptions.get('developer')==='1'&&
+  (!matchMedia('(any-pointer: coarse)').matches||matchMedia('(any-pointer: fine)').matches);
+const developerSession={paused:false,pausedNpcs:new Set(),collision:false,route:false,npc:'',focus:null,reloading:false};
+const collisionDebug=launchOptions.get('collisionDebug')==='1';
 const staticShapes={},staticIndex={},homeIndexes=new WeakMap();
 const worldCollision=o=>!o.removed&&o.collision&&{...o.collision,x:o.x+o.collision.x,y:o.y+o.collision.y,id:o.id};
 const TERRAIN_ART=window.FishingAquariumTerrainArt;
@@ -37,6 +41,14 @@ if(mapMode==='draft'||mapMode==='published'){
     }
     if(raw)editedMap=MAP.validate(JSON.parse(raw));
   }catch(error){console.warn('맵 기본값으로 복구:',error);}
+}
+const developerWorldStorage=MAP.storageKey+':developer82';
+const developerDraft=developerMode?launchOptions.get('devDraft'):null;
+if(developerDraft!==null){
+  try{
+    const draft=localStorage.getItem(developerWorldStorage+(developerDraft?':'+developerDraft:''));
+    if(draft)editedMap=MAP.validate(JSON.parse(draft));
+  }catch(error){console.warn('개발 맵 초안을 읽지 못했습니다.',error);}
 }
 const editedCollision=new WeakMap();
 const villageEdit=editedMap?.scenes.village;
@@ -103,6 +115,12 @@ const PLAYTEST=new URLSearchParams(location.search).get('playtest')==='stage45';
 const CONFIG={...BASE_CONFIG,aquariumCols:editedMap?.scenes.aquarium.width/TILE||MAP.aquarium.cols,aquariumRows:editedMap?.scenes.aquarium.height/TILE||MAP.aquarium.rows,
   ...(compactLayout?{compactLayout:true}:{}),
   ...(scaleStudy||renewal?{saveKey:'fishingAquarium_'+mapMode,legacyV3Key:'fishingAquarium_'+mapMode+'_legacy'}:mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
+const regularSaveKey=CONFIG.saveKey;
+if(developerMode){
+  CONFIG.saveKey='fishingAquarium_dev82:'+regularSaveKey;
+  CONFIG.legacyV3Key=CONFIG.saveKey+':legacy';
+  CONFIG.developerMode=true;
+}
 if(mapMode==='village6'||mapMode==='traversal')document.title+=' · 새 마을';
 if(mapMode==='river')document.title+=' · 굽이물 마을';
 if(PLAYTEST)document.title+=' · PC 플레이 테스트';
@@ -124,8 +142,7 @@ const shell=document.getElementById('gameShell');
 const canvas=document.getElementById('worldCanvas');
 const weatherLighting=window.FishingAquariumWeatherLighting;
 const weatherOptions=new URLSearchParams(location.search);
-const developerWorld=weatherOptions.get('developer')==='1'?
-  window.FishingAquariumDeveloperWorld.mount(document.getElementById('developerTools')):null;
+let developerWorld=null;
 const gradeWeather=weatherOptions.get('worldLighting')!=='0';
 const weatherTransition=weatherLighting.createTransition();
 let weatherGrade=null, paintedGrade=null, paintedDarkness=null, weatherTint=null;
@@ -189,9 +206,10 @@ function loadGame(){
   const loaded=SAVE_SYSTEM.load();state=loaded.state;lastLoadReport=loaded.report;
   recoverPlacements();
   const start=new URLSearchParams(location.search).get('start');
-  if(editedMap&&(start==='aquarium'||start==='village')){
+  if(editedMap&&(start==='aquarium'||start==='village'||developerMode&&start==='shop')){
     state.scene=start;
-    Object.assign(state.player,editorSpawn(start));
+    const spawn=start==='shop'?{x:shopExit.x+shopExit.w/2,y:shopExit.y-TILE}:editorSpawn(start);
+    Object.assign(state.player,spawn);
   }
   if(!isPositionFree(state.player.x,state.player.y,11)){
     const spawn=state.scene==='aquarium'?editorSpawn('aquarium'):state.scene==='shop'?{x:17*TILE,y:20*TILE}:editorSpawn('village');
@@ -211,7 +229,7 @@ function loadGame(){
     lastLoadReport.recovered=true;lastLoadReport.issues.push('player: blocked position repaired');
   }
 }
-function saveGame(){return mapMode!=='catalog'&&SAVE_SYSTEM.save(state.scene==='home'?{...state,scene:'village',player:homeReturn}:state).ok}
+function saveGame(){return developerSession.reloading||(mapMode!=='catalog'&&SAVE_SYSTEM.save(state.scene==='home'?{...state,scene:'village',player:homeReturn}:state).ok)}
 
 // --- Larger pond village world ------------------------------------------------
 const pond={cx:70*TILE,cy:54*TILE,rx:23*TILE,ry:13*TILE};
@@ -475,7 +493,7 @@ function npcTarget(n){
   const [x,y]=hour>=schedule.hours[0]&&hour<schedule.hours[1]?schedule.inside:schedule.outside;
   return{x:x*TILE,y:y*TILE};
 }
-function updateNpcs(dt){if(state.scene!=='village'||ui.modal||fishing)return;for(const n of npcs){n.repath-=dt;if(n.repath<=0){n.repath=4+Math.random()*2;const t=npcTarget(n);if(t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&dist(n.x,n.y,t.x,t.y)>22){n.path=findPath(n.x,n.y,t.x,t.y);
+function updateNpcs(dt){if(state.scene!=='village'||ui.modal||fishing)return;for(const n of npcs){if(developerSession.pausedNpcs.has(n.id))continue;n.repath-=dt;if(n.repath<=0){n.repath=4+Math.random()*2;const t=npcTarget(n);if(t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&dist(n.x,n.y,t.x,t.y)>22){n.path=findPath(n.x,n.y,t.x,t.y);
       const cx=(Math.floor(n.x/TILE)+.5)*TILE,cy=(Math.floor(n.y/TILE)+.5)*TILE;
       if(n.path.length&&!isSolidVillage(cx,cy,6)&&[.25,.5,.75].every(f=>!isSolidVillage(n.x+(cx-n.x)*f,n.y+(cy-n.y)*f,6)))n.path.unshift({x:cx,y:cy});
       n.pathIndex=0}}const p=n.path[n.pathIndex];if(!p){n.moving=false;continue}const dx=p.x-n.x,dy=p.y-n.y,d=Math.hypot(dx,dy);if(d<3){n.pathIndex++;n.moving=false;continue}n.moving=true;if(Math.abs(dx)>Math.abs(dy))n.dir=dx<0?'left':'right';else n.dir=dy<0?'up':'down';const sp=Math.min(d,n.speed*dt),nx=n.x+dx/d*sp,ny=n.y+dy/d*sp;if(!passageStep(n.x,n.y,nx,ny)||isSolidVillage(nx,ny,6)){n.path=[];n.repath=Math.min(n.repath,.35);n.moving=false;continue}n.x=nx;n.y=ny}}
@@ -498,7 +516,20 @@ const chooseWeather=()=>RULES.chooseWeather();
 const recommendedTicket=()=>RULES.recommendedTicket(reputation());
 const acceptance=()=>RULES.acceptance(state.aquarium.ticketPrice,reputation());
 function runSettlement(){const a=state.aquarium,vis=a.todayVisitors,rev=a.todayTicketRevenue,avg=vis?Math.round(a.todaySatisfactionSum/vis):0;state.money+=rev;state.pendingRevenue=Math.max(0,state.pendingRevenue-rev);state.lastSettlement={day:Math.max(1,state.day-1),visitors:vis,ticketPrice:a.ticketPrice,revenue:rev,expenses:0,net:rev,avgSatisfaction:avg};a.todayVisitors=0;a.todayTicketRevenue=0;a.todaySatisfactionSum=0;if(vis||rev)openSettlement(state.lastSettlement)}
-function setAbsoluteMinutes(newAbs){const old=state.absoluteMinutes,oldIndex=Math.floor((old-240)/1440),newIndex=Math.floor((newAbs-240)/1440);state.absoluteMinutes=newAbs;state.day=Math.floor(newAbs/1440)+1;state.minute=((newAbs%1440)+1440)%1440;if(newIndex>oldIndex){runSettlement();state.weather=chooseWeather();showToast(`새로운 아침 · ${currentWeather().icon} ${currentWeather().name}`)}}
+function setClockCoordinates(newAbs){
+  state.absoluteMinutes=newAbs;
+  state.day=Math.floor(newAbs/1440)+1;
+  state.minute=newAbs%1440;
+}
+function setAbsoluteMinutes(newAbs){
+  const oldIndex=Math.floor((state.absoluteMinutes-240)/1440),newIndex=Math.floor((newAbs-240)/1440);
+  setClockCoordinates(newAbs);
+  if(newIndex<=oldIndex||developerMode&&newIndex<=(state.developerSettlementIndex??-1))return;
+  if(developerMode)state.developerSettlementIndex=newIndex;
+  runSettlement();state.weather=chooseWeather();
+  showToast(`새로운 아침 · ${currentWeather().icon} ${currentWeather().name}`);
+}
+
 const advanceTime=realSec=>setAbsoluteMinutes(state.absoluteMinutes+realSec*CONFIG.gameMinutesPerRealSecond);
 function skipToHour(hour){const cur=state.absoluteMinutes;let target=Math.floor(cur/1440)*1440+hour*60;if(target<=cur)target+=1440;setAbsoluteMinutes(target);saveGame()}
 const aquariumOpenHours=()=>state.minute>=420&&state.minute<1140;
@@ -616,7 +647,7 @@ function rotatePlacement(){if(!buildState.active)return;const d=BUILD_DEFS[build
 // --- Modal UI ----------------------------------------------------------------
 function showToast(text,d=2.2){dom.toast.textContent=text;dom.toast.classList.remove('hidden');ui.toast=d}
 function updateToast(dt){if(ui.toast>0){ui.toast-=dt;if(ui.toast<=0)dom.toast.classList.add('hidden')}}
-function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;if(ui.modal==='codex'&&kind!=='codex')codexUI.close();ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions()}
+function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;if(ui.modal==='codex'&&kind!=='codex')codexUI.close();ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions();if(kind!=='pendingCatch'&&developerWorld?.isEditing(document.activeElement))dom.modalClose.focus()}
 function closeModal(save=true){if(state.pendingCatch)return;if(ui.modal==='shop'&&shopUI.cancel())return;inventoryUI.cancelDrag();if(ui.modal==='codex')codexUI.close();ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
 function showDialogue(name,text,emoji='🙂'){openModal('dialogue',`<div class="dialogue-portrait">${emoji}</div><div class="dialogue-name">${escapeHtml(name)}</div><div class="dialogue-text">${escapeHtml(text)}</div>`)}
 const inventoryUI=window.FishingAquariumInventoryUI.createInventoryUI({
@@ -1012,7 +1043,7 @@ function drawPerson(x,y,style,dir,moving,name,isPlayer=false,npcId=null){
   if(dir!=='up'){const eyeShift=dir==='left'?-2:dir==='right'?2:0;ctx.fillStyle='#f7f1df';if(isPlayer){ctx.fillRect(-5+eyeShift,-16,4,3);ctx.fillRect(2+eyeShift,-16,4,3)}ctx.fillStyle='#26231f';ctx.fillRect(-4+eyeShift,-15,2,2);ctx.fillRect(3+eyeShift,-15,2,2);ctx.fillStyle='#b86f61';ctx.fillRect(-1+eyeShift,-10,3,1)}
   ctx.restore();if(name)pixelText(name,s.x,s.y-31,9,'#fff0bd','center')
 }
-function drawEntities(originVisible=true){const list=[];if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!isGroundObject(o.asset))list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);if(performanceHud)drawnObjects+=list.length;for(const e of list)e.fn()}
+function drawEntities(originVisible=true){const list=[];if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!isGroundObject(o.asset))list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);if(measuringPerformance)drawnObjects+=list.length;for(const e of list)e.fn()}
 function drawCastStuff(){if(state.scene!=='village')return;if(cast.mode==='charging'&&cast.landing){const a=w2s(state.player.x,state.player.y),b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.setLineDash([7,7]);ctx.strokeStyle='#fff0a8d9';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y-10);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=cast.depth?DEPTH[cast.depth].color:'#cf6b64';ctx.beginPath();ctx.arc(b.x,b.y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff5cf';ctx.stroke();ctx.restore()}if(['waiting','bite'].includes(cast.mode)&&cast.landing){const b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.translate(b.x,b.y+Math.sin(cast.pulse)*2);ctx.fillStyle='#f6f0de';ctx.fillRect(-3,-8,6,8);ctx.fillStyle='#d95b4e';ctx.fillRect(-3,-12,6,5);ctx.fillStyle='#283d47';ctx.fillRect(-1,-17,2,5);ctx.restore()}}
 const villageDrawList=[];
 function drawVillage(){
@@ -1032,7 +1063,7 @@ function drawVillage(){
   playerDrawEntry.y=state.player.y;
   list.push(playerDrawEntry);
   list.sort(compareDepth);
-  if(performanceHud)drawnObjects=list.length;
+  if(measuringPerformance)drawnObjects=list.length;
   for(const entry of list)entry.fn();
 }
 const compareDepth=(a,b)=>a.y-b.y;
@@ -1103,8 +1134,8 @@ function drawAquarium(){
     pixelText('마을로',exit.x+aquariumExit.w/2,exit.y+aquariumExit.h/2+4,9,'#ffe9ad','center');
   }
 }
-function drawInteriorTank(){if(!visible(aquariumTank,34))return;if(performanceHud)drawnObjects++;const s=w2s(aquariumTank.x,aquariumTank.y),L=lighting();ctx.fillStyle=`rgba(40,40,30,${shadowAlpha()})`;ctx.fillRect(s.x+L.shadowLen,s.y+L.shadowLen*.5,aquariumTank.w,aquariumTank.h);ctx.fillStyle=state.story.firstTankRepaired?'rgba(39,109,126,.84)':'rgba(66,84,84,.72)';ctx.fillRect(s.x,s.y,aquariumTank.w,aquariumTank.h);ctx.strokeStyle='#49382a';ctx.lineWidth=10;ctx.strokeRect(s.x,s.y,aquariumTank.w,aquariumTank.h);if(state.story.firstTankRepaired){ART.draw(ctx,'tank',s.x,s.y,aquariumTank.w,aquariumTank.h);let i=0;for(const[id,q]of Object.entries(state.aquarium.displayed))for(let k=0;k<q&&i<20;k++,i++)drawExhibitFish(id,s.x+45+(i*67%(aquariumTank.w-90)),s.y+42+((i*43)%(aquariumTank.h-75)),SPECIES[id].rarity==='고급'?'#e6c268':'#d4ddbb',i%2?1:-1)}pixelText('메인 수조',s.x+aquariumTank.w*.5,s.y-10,10,'#fff0bd','center')}
-function drawPlaced(ground){for(const p of activePlacements()){if(isFloorDecoration(p.type)!==ground)continue;const rc=placedRect(p);if(!visible(rc,0))continue;if(performanceHud)drawnObjects++;const s=w2s(rc.x,rc.y);if(ground){ctx.fillStyle='#b96f6c';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.fillStyle='#e6b58b';for(let x=5;x<rc.w;x+=18)ctx.fillRect(s.x+x,s.y+5,5,rc.h-10)}else if(p.type==='plant'){ctx.fillStyle='#855739';ctx.fillRect(s.x+7,s.y+18,18,14);ctx.fillStyle='#4f8a58';ctx.fillRect(s.x+13,s.y+2,6,20);ctx.fillRect(s.x+5,s.y+6,10,8);ctx.fillRect(s.x+17,s.y+5,10,9)}else if(p.type==='smallTank'){ctx.fillStyle='rgba(42,121,137,.82)';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#49382a';ctx.lineWidth=5;ctx.strokeRect(s.x,s.y,rc.w,rc.h);ART.draw(ctx,'small-tank',s.x,s.y,rc.w,rc.h);let i=0;for(const[id,q]of Object.entries(p.fish||{}))for(let k=0;k<q;k++,i++)drawExhibitFish(id,s.x+18+(i*21%(Math.max(31,rc.w-30))),s.y+12+((i*13)%(Math.max(21,rc.h-20))),SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1)}}}
+function drawInteriorTank(){if(!visible(aquariumTank,34))return;if(measuringPerformance)drawnObjects++;const s=w2s(aquariumTank.x,aquariumTank.y),L=lighting();ctx.fillStyle=`rgba(40,40,30,${shadowAlpha()})`;ctx.fillRect(s.x+L.shadowLen,s.y+L.shadowLen*.5,aquariumTank.w,aquariumTank.h);ctx.fillStyle=state.story.firstTankRepaired?'rgba(39,109,126,.84)':'rgba(66,84,84,.72)';ctx.fillRect(s.x,s.y,aquariumTank.w,aquariumTank.h);ctx.strokeStyle='#49382a';ctx.lineWidth=10;ctx.strokeRect(s.x,s.y,aquariumTank.w,aquariumTank.h);if(state.story.firstTankRepaired){ART.draw(ctx,'tank',s.x,s.y,aquariumTank.w,aquariumTank.h);let i=0;for(const[id,q]of Object.entries(state.aquarium.displayed))for(let k=0;k<q&&i<20;k++,i++)drawExhibitFish(id,s.x+45+(i*67%(aquariumTank.w-90)),s.y+42+((i*43)%(aquariumTank.h-75)),SPECIES[id].rarity==='고급'?'#e6c268':'#d4ddbb',i%2?1:-1)}pixelText('메인 수조',s.x+aquariumTank.w*.5,s.y-10,10,'#fff0bd','center')}
+function drawPlaced(ground){for(const p of activePlacements()){if(isFloorDecoration(p.type)!==ground)continue;const rc=placedRect(p);if(!visible(rc,0))continue;if(measuringPerformance)drawnObjects++;const s=w2s(rc.x,rc.y);if(ground){ctx.fillStyle='#b96f6c';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.fillStyle='#e6b58b';for(let x=5;x<rc.w;x+=18)ctx.fillRect(s.x+x,s.y+5,5,rc.h-10)}else if(p.type==='plant'){ctx.fillStyle='#855739';ctx.fillRect(s.x+7,s.y+18,18,14);ctx.fillStyle='#4f8a58';ctx.fillRect(s.x+13,s.y+2,6,20);ctx.fillRect(s.x+5,s.y+6,10,8);ctx.fillRect(s.x+17,s.y+5,10,9)}else if(p.type==='smallTank'){ctx.fillStyle='rgba(42,121,137,.82)';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#49382a';ctx.lineWidth=5;ctx.strokeRect(s.x,s.y,rc.w,rc.h);ART.draw(ctx,'small-tank',s.x,s.y,rc.w,rc.h);let i=0;for(const[id,q]of Object.entries(p.fish||{}))for(let k=0;k<q;k++,i++)drawExhibitFish(id,s.x+18+(i*21%(Math.max(31,rc.w-30))),s.y+12+((i*13)%(Math.max(21,rc.h-20))),SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1)}}}
 function drawShop(){ctx.fillStyle='#6b5139';ctx.fillRect(0,0,VIEW.w,VIEW.h);const W=CONFIG.shopCols*TILE,H=CONFIG.shopRows*TILE;MAP.drawFloor(ctx,'wood',{x:2*TILE,y:2*TILE,w:W-4*TILE,h:H-4*TILE},camera.x,camera.y);MAP.drawTiles(ctx,editedMap?.scenes.shop,camera.x,camera.y);drawEditorObjects(true);const c=w2s(shopCounter.x,shopCounter.y);ctx.fillStyle='#6c472d';ctx.fillRect(c.x,c.y,shopCounter.w,shopCounter.h);ctx.fillStyle='#a77746';ctx.fillRect(c.x,c.y,shopCounter.w,12);pixelText('마르코의 계산대',c.x+shopCounter.w/2,c.y-10,10,'#ffe4a2','center');for(const sh of shopShelves){const s=w2s(sh.x,sh.y);ctx.fillStyle='#6f4a31';ctx.fillRect(s.x,s.y,sh.w,sh.h);ctx.fillStyle='#b3814d';for(let y=10;y<sh.h-8;y+=28){ctx.fillRect(s.x+5,s.y+y,sh.w-10,5);for(let x=10;x<sh.w-12;x+=21){ctx.fillStyle=((x+y)/7)%2?'#d2b35e':'#6f9b5c';ctx.fillRect(s.x+x,s.y+y-12,9,10)}}}const e=w2s(shopExit.x,shopExit.y);ctx.fillStyle='#65432b';ctx.fillRect(e.x,e.y,shopExit.w,shopExit.h);pixelText('마을로 나가기',e.x+shopExit.w/2,e.y+shopExit.h/2+4,9,'#ffe9ad','center');ctx.fillStyle='#b76558';ctx.fillRect(w2s(14*TILE,11*TILE).x,w2s(14*TILE,11*TILE).y,6*TILE,2*TILE);pixelText('미끼 · 낚시용품',w2s(17*TILE,12*TILE).x,w2s(17*TILE,12*TILE).y,10,'#fff0bd','center');drawEditorObjects(false);drawEntities()}
 
 function drawBuildGhost(){if(!buildState.active)return;const d=BUILD_DEFS[buildState.type],swap=buildState.rot%2===1,rc=rect(buildState.tx*TILE,buildState.ty*TILE,(swap?d.th:d.tw)*TILE,(swap?d.tw:d.th)*TILE),s=w2s(rc.x,rc.y);ctx.save();ctx.globalAlpha=.55;ctx.fillStyle=buildState.valid?'#9fe0b3':'#e28d82';ctx.fillRect(s.x,s.y,rc.w,rc.h);ctx.strokeStyle='#fff6d5';for(let x=0;x<=rc.w;x+=TILE){ctx.beginPath();ctx.moveTo(s.x+x,s.y);ctx.lineTo(s.x+x,s.y+rc.h);ctx.stroke()}for(let y=0;y<=rc.h;y+=TILE){ctx.beginPath();ctx.moveTo(s.x,s.y+y);ctx.lineTo(s.x+rc.w,s.y+y);ctx.stroke()}ctx.restore()}
@@ -1185,7 +1216,7 @@ function drawCollisionDebug(){
   }
   ctx.restore();
 }
-function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();if(weatherTint){ctx.fillStyle=weatherTint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}drawWeather();if(collisionDebug)drawCollisionDebug();drawFishingOverlay()}
+function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();if(weatherTint){ctx.fillStyle=weatherTint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}drawWeather();if(collisionDebug||developerSession.collision)drawCollisionDebug();if(developerSession.route)drawDeveloperPath();drawFishingOverlay()}
 
 function resizeViewport(){const r=shell.getBoundingClientRect(),aspect=clamp(r.width/Math.max(1,r.height),CONFIG.minAspect,CONFIG.maxAspect);VIEW.h=state.scene==='home'?Math.max(activeHome.room.height+112,Math.ceil((activeHome.room.width+64)/aspect)):CONFIG.baseH;VIEW.w=Math.round(VIEW.h*aspect);canvas.width=VIEW.w;canvas.height=VIEW.h;ctx.imageSmoothingEnabled=false}
 function updateCamera(dt){
@@ -1193,15 +1224,16 @@ function updateCamera(dt){
   if(state.scene==='home'){camera.x=(size.w-VIEW.w)/2;camera.y=(size.h-VIEW.h)/2;return;}
   const x=size.x||0,y=size.y||0;
   const centered=compactLayout&&state.scene==='aquarium';
-  const tx=centered&&size.w<VIEW.w?x+(size.w-VIEW.w)/2:clamp(state.player.x-VIEW.w/2,x,x+Math.max(0,size.w-VIEW.w));
-  const ty=centered&&size.h<VIEW.h?y+(size.h-VIEW.h)/2:clamp(state.player.y-VIEW.h/2,y,y+Math.max(0,size.h-VIEW.h));
+  const focus=developerSession.focus?.until>performance.now()&&state.scene==='village'?developerSession.focus.npc:state.player;
+  const tx=centered&&size.w<VIEW.w?x+(size.w-VIEW.w)/2:clamp(focus.x-VIEW.w/2,x,x+Math.max(0,size.w-VIEW.w));
+  const ty=centered&&size.h<VIEW.h?y+(size.h-VIEW.h)/2:clamp(focus.y-VIEW.h/2,y,y+Math.max(0,size.h-VIEW.h));
   const t=1-Math.exp(-7*dt);
   camera.x=lerp(camera.x,tx,t);camera.y=lerp(camera.y,ty,t);
 }
-function fixedUpdate(dt){if(!fishing&&!ui.modal){advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
+function fixedUpdate(dt){if(!fishing&&!ui.modal){if(!developerSession.paused)advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
 
 function keyCode(e){if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))return e.code;const k=String(e.key||'').toLowerCase();return k==='w'?'KeyW':k==='a'?'KeyA':k==='s'?'KeyS':k==='d'?'KeyD':null}
-document.addEventListener('keydown',e=>{if(developerWorld?.isEditing(e.target))return;const c=keyCode(e);if(c){if(ui.modal)return;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
+document.addEventListener('keydown',e=>{if(developerWorld?.isEditing(e.target))return;const c=keyCode(e);if(c){if(ui.modal)return;developerSession.focus=null;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
 document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);if(!developerWorld?.isEditing(e.target))e.preventDefault()}},true);
 window.addEventListener('blur',()=>{input.keys.clear();input.pointerDown=false});
 canvas.tabIndex=0;
@@ -1382,7 +1414,8 @@ if(villageEdit?.blank&&villageEdit.width*villageEdit.height<=3_000_000){
 loadGame();resizeViewport();if(state.scene==='aquarium'&&state.aquarium.rooms.length>1)updateCamera(Infinity);refreshHud(true);showToast(lastLoadReport?.recovered?'저장 데이터를 복구했습니다. 자세한 내용은 개발자 콘솔을 확인하세요.':'연못 마을 v3.1 · WASD 이동 / 좌클릭 상호작용',lastLoadReport?.recovered?4:2.2);if(state.pendingCatch)inventoryUI.open('pendingCatch');else canvas.focus({preventScroll:true});
 let last=null,acc=0;
 const performanceHud=new URLSearchParams(location.search).get('performanceDebug')==='1'?document.createElement('pre'):null;
-const timings=performanceHud?new Float64Array(180):null;
+const timings=performanceHud||developerMode?new Float64Array(180):null;
+let measuringPerformance=!!performanceHud,measurement=null;
 let timingIndex=0,timingCount=0,lastHudUpdate=0,drawnObjects=0;
 if(performanceHud){
   performanceHud.className='performance-debug';
@@ -1401,22 +1434,256 @@ function showPerformance(now,interval,updateMs,renderMs){
   const quantile=p=>measured[Math.ceil(measured.length*p)-1];
   const fixed=value=>value.toFixed(1);
   const average=measured.reduce((sum,n)=>sum+n,0)/measured.length;
-  performanceHud.textContent=`FPS ${fixed(1000/average)} · 프레임 ${fixed(interval)}ms\nP95 ${fixed(quantile(.95))}ms · P99 ${fixed(quantile(.99))}ms · >33ms ${measured.filter(n=>n>33).length}회\n업데이트 ${fixed(updateMs)}ms · 렌더 ${fixed(renderMs)}ms · 표시 오브젝트 ${drawnObjects}`;
+  const memory=performance.memory?.usedJSHeapSize;
+  measurement={fps:1000/(interval||measured.at(-1)),averageFps:1000/average,frameMs:interval,p99:quantile(.99),
+    over33:measured.filter(n=>n>33).length,max:measured.at(-1),objects:drawnObjects,heapBytes:Number.isFinite(memory)?memory:null,scene:state.scene};
+  if(performanceHud)performanceHud.textContent=`FPS ${fixed(1000/average)} · 프레임 ${fixed(interval)}ms\nP95 ${fixed(quantile(.95))}ms · P99 ${fixed(quantile(.99))}ms · >33ms ${measured.filter(n=>n>33).length}회\n업데이트 ${fixed(updateMs)}ms · 렌더 ${fixed(renderMs)}ms · 표시 오브젝트 ${drawnObjects}`;
 }
 function frame(now){
   const interval=last===null?0:Math.max(0,now-last);
   last=now;
   acc+=Math.min(CONFIG.maxFrameDelta,interval/1000);
-  const start=performanceHud?performance.now():0;
+  const active=!!performanceHud||Boolean(developerWorld?.measuring());
+  if(active&&!measuringPerformance)resetMeasurement();
+  measuringPerformance=active;
+  const start=active?performance.now():0;
   let steps=0;
   while(acc>=CONFIG.fixedStep&&steps<10){fixedUpdate(CONFIG.fixedStep);acc-=CONFIG.fixedStep;steps++;}
   if(steps>=10)acc=0;
-  const drawing=performanceHud?performance.now():0;
-  if(performanceHud)drawnObjects=0;
+  const drawing=active?performance.now():0;
+  if(measuringPerformance)drawnObjects=0;
   updateWeatherLighting(now);
   render();
-  if(performanceHud)showPerformance(now,interval,drawing-start,performance.now()-drawing);
+  if(active)showPerformance(now,interval,drawing-start,performance.now()-drawing);
   requestAnimationFrame(frame);
 }
+function resetMeasurement(){
+  timingCount=timingIndex=lastHudUpdate=0;
+  measurement=null;
+}
+function developerNpc(){return npcs.find(n=>n.id===developerSession.npc)||npcs[0];}
+function drawDeveloperPath(){
+  const npc=developerNpc();
+  if(state.scene!=='village'||!npc)return;
+  ctx.save();
+  ctx.strokeStyle='#fff4a6';ctx.fillStyle='#fff4a6';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(npc.x-camera.x,npc.y-camera.y);
+  for(let i=npc.pathIndex;i<npc.path.length;i++){
+    const p=npc.path[i];ctx.lineTo(p.x-camera.x,p.y-camera.y);
+    ctx.fillRect(p.x-camera.x-2,p.y-camera.y-2,4,4);
+  }
+  ctx.stroke();ctx.restore();
+}
+function developerTime(){
+  return [Math.floor(state.minute/60),Math.floor(state.minute%60)].map(n=>String(n).padStart(2,'0')).join(':');
+}
+function developerTeleport(scene,point){
+  if(state.pendingCatch||fishing)throw new Error('현재 낚시나 포획 처리를 마친 뒤 이동하세요.');
+  const previous=state.scene;
+  state.scene=scene;
+  let target=null;
+  outer:for(let radius=0;radius<=128;radius+=8){
+    for(let dy=-radius;dy<=radius;dy+=8)for(let dx=-radius;dx<=radius;dx+=8){
+      if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
+      const x=point.x+dx,y=point.y+dy;
+      if(isPositionFree(x,y,11)){target={x,y};break outer;}
+    }
+  }
+  if(!target){state.scene=previous;throw new Error('대상 근처에서 걸을 수 있는 위치를 찾지 못했습니다.');}
+  if(ui.modal)closeModal(false);
+  Object.assign(state.player,target);
+  input.keys.clear();resetCast();cancelPlacement();developerSession.focus=null;
+  resizeViewport();updateCamera(Infinity);refreshHud(true);
+  return `이동했습니다. (${Math.round(target.x)}, ${Math.round(target.y)})`;
+}
+function developerBuilding(kind){
+  const building=buildings.find(b=>b.kind===kind);
+  if(!building)throw new Error('이 지도에는 해당 시설이 없습니다.');
+  const box=tileRect(building);
+  return {x:box.x+box.w/2,y:box.y+box.h+34};
+}
+function developerItemOptions(){
+  return Object.entries(ITEMS).map(([id,item])=>[id,item.name+' · '+id]);
+}
+function readDeveloperTools(tab,sub){
+  const player=state.player,a=state.aquarium;
+  const point=p=>p?`${Math.round(p.x)}, ${Math.round(p.y)}`:'—';
+  const counts=contents=>Object.entries(contents).filter(([,q])=>q>0).map(([id,q])=>`${SPECIES[id]?.name||id} ×${q}`).join(', ')||'없음';
+  if(tab==='environment')return `${state.day}일 · ${developerTime()} · ${developerSession.paused?'시간 정지':'시간 진행 중'}`;
+  if(tab==='player'){
+    if(sub==='인벤토리')return state.inventory.slots.filter(Boolean).map(i=>`${i.id} ×${i.q}`).join('\n')||'가방이 비었습니다.';
+    return `${locationName()}\n좌표 (${point(player)}) · ${state.money}G\n${state.day}일 ${developerTime()} · ${fishing?'낚시 중':ui.modal?'메뉴 열림':'이동 가능'}`;
+  }
+  if(tab==='npc'){
+    const npc=developerNpc();
+    if(!npc)return '이 지도에는 주민이 없습니다.';
+    return `${npc.name} · 현재 (${point(npc)})\n목적지 (${point(npcTarget(npc))})\n${developerSession.pausedNpcs.has(npc.id)?'정지됨':npc.moving?'이동 중':'대기 중'} · 경로 ${Math.max(0,npc.path.length-npc.pathIndex)}개\n경로 표시 ${developerSession.route?'켜짐':'꺼짐'} · 충돌 표시 ${developerSession.collision?'켜짐':'꺼짐'}`;
+  }
+  if(tab==='aquarium'){
+    if(sub==='운영')return `오늘 방문 ${a.todayVisitors}명 · 누적 ${a.totalVisitors}명\n입장료 ${a.ticketPrice}G · 정산 대기 ${a.todayTicketRevenue}G\n최근 순수익 ${state.lastSettlement?.net??'—'}`;
+    if(sub==='방 확장')return a.rooms.map(room=>{
+      const links=roomView().doors(room).map(d=>d.name).join(' · ');
+      return `(${room.x}, ${room.y}) · 통로 ${links||'없음'}`;
+    }).join('\n');
+    if(sub==='테스트 아이템')return Object.entries(BUILD_DEFS).map(([id,d])=>`${d.name} ×${state.buildInventory[id]||0}`).join('\n');
+    return [`메인 수조 · main\n  ${counts(a.displayed)}`,...state.placed.filter(p=>BUILD_DEFS[p.type].capacity)
+      .map(p=>`소형 수조 · ${p.uid}${p.stored?' · 보관 중':''}\n  ${counts(p.fish||{})}`)].join('\n');
+  }
+  if(tab==='performance'&&measurement){
+    const m=measurement,f=n=>n.toFixed(1);
+    return `${locationName()} · 최근 최대 180프레임\n현재 FPS ${f(m.fps)} · 평균 FPS ${f(m.averageFps)}\n프레임 ${f(m.frameMs)}ms · P99 ${f(m.p99)}ms\n33ms 초과 ${m.over33}회 · 최장 ${f(m.max)}ms\n표시 오브젝트 ${m.objects}개\nJS 힙 ${m.heapBytes===null?'지원되지 않음':f(m.heapBytes/1048576)+' MiB'}`;
+  }
+  return '측정 중…';
+}
+const devCheckpoint=CONFIG.saveKey+':checkpoint';
+function devReload(next){
+  developerSession.reloading=true;
+  location.href=next||location.href;
+}
+function developerMapChoice(useDraft,scene,slot=''){
+  if(!saveGame())throw new Error('개발 상태를 저장하지 못했습니다.');
+  const url=new URL(location.href);
+  if(useDraft){url.searchParams.set('devDraft',slot);url.searchParams.set('start',scene);}
+  else{url.searchParams.delete('devDraft');url.searchParams.delete('start');}
+  devReload(url.href);
+}
+function restoreDeveloperState(raw){
+  if(!raw)throw new Error('읽을 저장본이 없습니다.');
+  const parsed=JSON.parse(raw);
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('저장본을 읽을 수 없습니다.');
+  if(!SAVE_SYSTEM.save(parsed).ok)throw new Error('개발 저장 공간에 복사하지 못했습니다.');
+  const url=new URL(location.href);url.searchParams.delete('start');
+  devReload(url.href);
+}
+function developerAction(name,args){
+  const {amount,number}=args;
+  switch(name){
+    case 'day':case 'time':case 'light': {
+      const day=name==='day'?number:state.day;
+      const minute=name==='time'&&args.time?Number(args.time.slice(0,2))*60+Number(args.time.slice(3)):name==='light'?amount:Math.floor(state.minute);
+      if(name==='time'&&!args.time)throw new Error('시각을 입력하세요.');
+      if(!Number.isFinite(minute)||minute<0||minute>=1440)throw new Error('유효한 시각을 입력하세요.');
+      if(developerMode)state.developerSettlementIndex=Math.max(state.developerSettlementIndex??-1,Math.floor((state.absoluteMinutes-240)/1440));
+      setClockCoordinates((day-1)*1440+minute);refreshHud(true);
+      return '시각을 변경했습니다. 직접 변경은 정산을 실행하지 않습니다.';
+    }
+    case 'advance':setAbsoluteMinutes(state.absoluteMinutes+amount);refreshHud(true);return '시간을 진행했습니다.';
+    case 'settlement':{
+      const index=Math.max(Math.floor((state.absoluteMinutes-240)/1440),state.developerSettlementIndex??-1)+1;
+      setAbsoluteMinutes(index*1440+240);saveGame();refreshHud(true);return '다음 04:00 정산을 실행했습니다.';
+    }
+    case 'weather':
+      if(!Object.hasOwn(WEATHER,args.weather))throw new Error('날씨를 선택하세요.');
+      state.weather=args.weather;
+      document.getElementById('developerWeatherPreview').checked=false;
+      refreshHud(true);return '개발 날씨를 적용했습니다.';
+    case 'clock':developerSession.paused=!developerSession.paused;return developerSession.paused?'시간을 정지했습니다.':'시간 흐름을 재개했습니다.';
+    case 'gold':case 'addGold':case 'zero':
+      state.money=clamp(name==='gold'?number:name==='zero'?0:state.money+amount,0,999999999);refreshHud(true);return `개발 골드 ${state.money}G`;
+    case 'item':
+      if(!Object.hasOwn(ITEMS,args.item)||!BAG.room(state,'item',args.item,number)||!BAG.add(state,'item',args.item,number))throw new Error('가방에 지급할 공간이 없습니다.');
+      refreshHud(true);return '개발 가방에 아이템을 지급했습니다.';
+    case 'build':
+      if(!Object.hasOwn(BUILD_DEFS,args.build))throw new Error('설치물을 선택하세요.');
+      state.buildInventory[args.build]=Math.min(999,(state.buildInventory[args.build]||0)+number);
+      return '설치 재고에 지급했습니다.';
+    case 'teleport':{
+      const id=args.destination;
+      if(id==='interior')return developerTeleport('aquarium',editorSpawn('aquarium'));
+      if(id==='shop')return developerTeleport('shop',{x:shopExit.x+shopExit.w/2,y:shopExit.y-TILE});
+      if(id==='aquarium')return developerTeleport('village',developerBuilding('aquarium'));
+      if(id==='spawn')return developerTeleport('village',editorSpawn('village'));
+      if(id==='fishing'){
+        const waterTiles=Object.entries(villageEdit?.tiles||{}).filter(([,kind])=>wet(kind));
+        const previous=state.scene;
+        let landing=null;
+        state.scene='village';
+        try{
+          findBay:for(const [key] of waterTiles){
+            const [tx,ty]=key.split(',').map(Number),x=tx*TILE+16,y=ty*TILE+16;
+            for(const [dx,dy,dir] of [[-1,0,'right'],[1,0,'left'],[0,-1,'down'],[0,1,'up']]){
+              const bank={x:x+dx*48,y:y+dy*48};
+              const reach=[22,34,46,58,70].some(d=>castWaterDepth(bank.x-dx*d,bank.y-dy*d));
+              if(reach&&isPositionFree(bank.x,bank.y,11)){
+                landing={...bank,dir};break findBay;
+              }
+            }
+          }
+        }finally{state.scene=previous;}
+        if(!landing)landing={x:pond.cx-pond.rx-32,y:pond.cy,dir:'right'};
+        const message=developerTeleport('village',landing);
+        state.player.dir=landing.dir;
+        return message;
+      }
+      const npc=npcs.find(n=>n.id===id);
+      if(npc)return developerTeleport('village',{x:npc.x,y:npc.y+30});
+      throw new Error('이동 위치를 선택하세요.');
+    }
+    case 'room':{
+      const [x,y]=(args.room||'').split(',').map(Number);
+      if(!roomView().owns(x,y))throw new Error('이미 보유한 방을 선택하세요.');
+      return developerTeleport('aquarium',x||y?{x:x*ROOM_GEOMETRY.w+ROOM_GEOMETRY.w/2,y:y*ROOM_GEOMETRY.h+ROOM_GEOMETRY.h/2}:editorSpawn('aquarium'));
+    }
+    case 'focusNpc':{
+      const npc=developerNpc();
+      if(!npc||state.scene!=='village')throw new Error('마을에서 주민 위치를 확인할 수 있습니다.');
+      developerSession.focus={npc,until:performance.now()+5000};updateCamera(Infinity);return '주민 위치를 5초간 봅니다.';
+    }
+    case 'route':developerSession.route=!developerSession.route;return developerSession.route?'경로 표시를 켰습니다.':'경로 표시를 껐습니다.';
+    case 'collision':developerSession.collision=!developerSession.collision;return developerSession.collision?'충돌 표시를 켰습니다.':'충돌 표시를 껐습니다.';
+    case 'repath':{
+      const npc=developerNpc();
+      if(!npc)throw new Error('경로를 계산할 NPC가 없습니다.');
+      const destination=npcTarget(npc);
+      npc.path=destination?findPath(npc.x,npc.y,destination.x,destination.y):[];npc.pathIndex=0;
+      return `경로를 다시 계산했습니다. 경유점 ${npc.path.length}개`;
+    }
+    case 'npcPause':{
+      const npc=developerNpc();
+      if(!npc)throw new Error('정지할 주민이 없습니다.');
+      if(developerSession.pausedNpcs.delete(npc.id))return '선택한 주민의 이동을 재개했습니다.';
+      developerSession.pausedNpcs.add(npc.id);return '선택한 주민의 이동을 정지했습니다.';
+    }
+    case 'aquarium':openAquariumStatus();return '기존 아쿠아리움 관리 화면을 열었습니다.';
+    case 'roomPlan':
+      if(!['village','aquarium'].includes(state.scene))throw new Error('마을 또는 아쿠아리움에서 열 수 있습니다.');
+      roomUI.open();return '기존 방 확장 화면을 열었습니다.';
+    case 'metricsReset':resetMeasurement();return '최근 측정을 초기화했습니다.';
+    case 'metricsExport':{
+      if(!measurement)throw new Error('측정값이 쌓인 뒤 내보낼 수 있습니다.');
+      const url=URL.createObjectURL(new Blob([JSON.stringify(measurement,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download='fishing-performance.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      return '측정 결과를 내보냈습니다.';
+    }
+    case 'save':
+      if(!saveGame())throw new Error('개발 상태를 저장하지 못했습니다.');
+      localStorage.setItem(devCheckpoint,localStorage.getItem(CONFIG.saveKey));
+      return '개발 상태를 저장했습니다.';
+    case 'restore':restoreDeveloperState(localStorage.getItem(devCheckpoint));return;
+    case 'copy':restoreDeveloperState(localStorage.getItem(regularSaveKey));return;
+    case 'baseWorld':developerMapChoice(false);return;
+    case 'reset':{
+      for(const key of Object.keys(localStorage))if(key.startsWith('fishingAquarium_dev82:')||
+        key===developerWorldStorage||key.startsWith(developerWorldStorage+':')||
+        key==='fishingAquarium_dev82_panel')localStorage.removeItem(key);
+      const url=new URL(location.href);url.searchParams.delete('devDraft');url.searchParams.delete('start');
+      devReload(url.href);return;
+    }
+  }
+}
+if(developerMode)developerWorld=window.FishingAquariumWorkbench.mount(document.getElementById('developerTools'),{
+  action:developerAction,read:readDeveloperTools,escape:escapeHtml,mapName:locationName,
+  time:developerTime,day:()=>state.day,money:()=>state.money,hasCheckpoint:()=>!!localStorage.getItem(devCheckpoint),
+  destinations:()=>[['spawn','마을 시작 위치'],['fishing','낚시 지점'],['shop','상점 내부'],['aquarium','아쿠아리움 입구'],['interior','아쿠아리움 내부'],
+    ...npcs.map(n=>[n.id,n.name+' 주변'])],
+  items:developerItemOptions,buildItems:()=>Object.entries(BUILD_DEFS).map(([id,d])=>[id,d.name+' · '+id]),
+  npcs:()=>npcs.map(n=>[n.id,n.name]),selectedNpc:()=>developerNpc()?.id||'',selectNpc:id=>{developerSession.npc=id;},
+  rooms:()=>state.aquarium.rooms.map(r=>[ROOMS.key(r.x,r.y),`방 (${r.x}, ${r.y})`]),
+  editorURL:()=>{const url=new URL('../../editor/index.html',location.href);
+    url.searchParams.set('developer','1');url.searchParams.set('study',mapMode==='river'?'river':scaleStudy?mapMode.slice(6):renewal?'renewed':'');
+    if(developerDraft!==null)url.searchParams.set('slot',developerDraft);return url.href;},
+  stopMovement:()=>input.keys.clear(),playWorld:(scene,slot)=>developerMapChoice(true,scene,slot)
+});
 requestAnimationFrame(frame);
 })();
