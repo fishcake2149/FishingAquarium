@@ -4880,45 +4880,7 @@
     "aquarium": {
       "width": 768,
       "height": 512,
-      "objects": [
-        {
-          "id": "custom:waiting-bench",
-          "asset": "bench",
-          "x": 80,
-          "y": 326,
-          "w": 85,
-          "h": 47,
-          "collision": {
-            "x": 4,
-            "y": 6,
-            "w": 77,
-            "h": 37
-          }
-        },
-        {
-          "id": "custom:lobby-plant",
-          "asset": "plant",
-          "x": 601,
-          "y": 297,
-          "w": 44,
-          "h": 55,
-          "collision": {
-            "x": 4,
-            "y": 6,
-            "w": 36,
-            "h": 45
-          }
-        },
-        {
-          "id": "custom:lobby-rug",
-          "asset": "rug",
-          "x": 277,
-          "y": 345,
-          "w": 181,
-          "h": 88,
-          "collision": null
-        }
-      ]
+      "objects": []
     },
     "shop": {
       "width": 1088,
