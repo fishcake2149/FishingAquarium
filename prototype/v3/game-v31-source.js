@@ -15,10 +15,11 @@ const pondBoundaryScale=MAP.pondBoundaryScale;
 const animateWater=new URLSearchParams(location.search).get('water')!=='static'&&
   !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mapMode=new URLSearchParams(location.search).get('map');
+const scaleStudy=['scale-expanded','scale-compact'].includes(mapMode);
 let editedMap=null;
 if(mapMode==='village6'||mapMode==='traversal')editedMap=MAP.validate(mapMode==='traversal'?MAP.traversalPreset():MAP.villagePreset());
-if(mapMode==='river'){
-  try{editedMap=await MAP.fetchRiverVillage();}
+if(mapMode==='river'||scaleStudy){
+  try{editedMap=scaleStudy?await MAP.fetchScaleStudy(mapMode.slice(6)):await MAP.fetchRiverVillage();}
   catch(error){console.warn('굽이물 마을 로드 오류:',error);document.body.textContent='굽이물 마을을 불러오지 못했습니다.';return;}
 }
 if(mapMode==='draft'||mapMode==='published'){
@@ -92,7 +93,7 @@ function customSolid(scene,x,y,r){
 }
 const PLAYTEST=new URLSearchParams(location.search).get('playtest')==='stage45';
 const CONFIG={...BASE_CONFIG,aquariumCols:editedMap?.scenes.aquarium.width/TILE||MAP.aquarium.cols,aquariumRows:editedMap?.scenes.aquarium.height/TILE||MAP.aquarium.rows,
-  ...(mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
+  ...(scaleStudy?{saveKey:'fishingAquarium_'+mapMode,legacyV3Key:'fishingAquarium_'+mapMode+'_legacy'}:mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
 if(mapMode==='village6'||mapMode==='traversal')document.title+=' · 새 마을';
 if(mapMode==='river')document.title+=' · 굽이물 마을';
 if(PLAYTEST)document.title+=' · PC 플레이 테스트';
@@ -693,6 +694,7 @@ function questInfo(){if(!state.story.firstTankRepaired)return{title:'다시 물�
 function locationName(){if(state.scene==='home')return'연못 마을 · 주택';if(state.scene==='shop')return'연못 마을 · 마르코 상점';if(state.scene==='aquarium'){const room=ROOM_GEOMETRY.locate(state.player.x,state.player.y);if(room.x||room.y)return `아쿠아리움 · 방 (${room.x}, ${room.y})`;if(rectContains(managerRoom,state.player.x,state.player.y))return'연못 마을 · 아쿠아리움 관리자실';return'연못 마을 · 낡은 아쿠아리움'}const p=state.player;if(villageEdit?.blank){
   const stop=customObjects.village.find(o=>o.asset==='bus-stop');
   if(stop&&dist(p.x,p.y,stop.x+stop.w/2,stop.y+stop.h)<170)return'연못 마을 · 버스정류장';
+  if(scaleStudy)return mapMode==='scale-expanded'?'굽이물 마을 · 공간 확장':'굽이물 마을 · 압축 배치';
   if(mapMode==='river')return '굽이물 마을';
   if(mapMode==='village6'&&p.x>=8*TILE&&p.x<16*TILE&&p.y>=10*TILE&&p.y<16*TILE)return'연못 마을 · 중앙 광장';
   return'연못 마을';

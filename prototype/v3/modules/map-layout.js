@@ -30,9 +30,9 @@
     resident3:{hours:[0,15],inside:[31,57],outside:[38,64]}
   });
   const traversal=window.FishingAquariumTraversal;
-  const houses=['house-small','house-standard','house-large','house-wood'];
+  const houses=['house-small','house-standard','house-large','house-wood','house-scale-study'];
   const furnishings=['bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table'];
-  const assets=['tree','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses,...traversal.passages];
+  const assets=['tree','tree-scale-study','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses,...traversal.passages];
   function prop(id,asset,x,y,w,h,solid=true){
     return{id:'custom:'+id,asset,x,y,w,h,collision:solid?{x:4,y:6,w:w-8,h:h-10}:null};
   }
@@ -114,6 +114,35 @@
     const response=await fetch(riverUrl);
     if(!response.ok)throw new Error('HTTP '+response.status);
     return validate(await response.json());
+  }
+
+  async function fetchScaleStudy(layout){
+    const map=await fetchRiverVillage(), village=map.scenes.village;
+    const expanded=layout==='expanded';
+    const house=village.objects.find(o=>o.id==='custom:luka');
+    const tree=village.objects.find(o=>o.id==='custom:decor-69');
+    const stairs=village.objects.find(o=>o.id==='custom:lookout-stairs');
+    const yotri=village.objects.find(o=>o.id==='npc:yotri');
+    const doorway=expanded?192:218;
+    Object.assign(house,{asset:'house-scale-study',x:doorway-80,y:408,w:160,h:140,
+      collision:{x:14,y:70,w:132,h:58},collisionMode:'auto'});
+    const trunkX=tree.x+tree.collision.x,trunkY=tree.y+tree.collision.y;
+    Object.assign(tree,{asset:'tree-scale-study',x:Math.round(trunkX+tree.collision.w/2)-64,
+      y:tree.y+tree.h-128,w:128,h:128,collisionMode:'manual'});
+    tree.collision={...tree.collision,x:trunkX-tree.x,y:trunkY-tree.y};
+    for(let x=43;x<=57;x++){
+      for(let y=7;y<=(expanded?9:8);y++)village.terrain[x+','+y]='lookout-cliff';
+    }
+    for(let y=4;y<=6;y++)for(const x of [43,57])village.terrain[x+','+y]='lookout-cliff';
+    // Approach from west of the stair opening to exercise the shared NPC route.
+    yotri.x=1552;
+    yotri.path[1].x=1552;
+    if(expanded){
+      stairs.h=96;
+      yotri.y+=32;
+      yotri.path[1].y+=32;
+    }
+    return validate(map);
   }
 
   const water=window.FishingAquariumWater;
@@ -337,5 +366,5 @@
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,fetchRiverVillage,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,fetchRiverVillage,fetchScaleStudy,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
 })();

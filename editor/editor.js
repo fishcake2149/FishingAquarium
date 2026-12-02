@@ -430,6 +430,16 @@
       loadPreset(()=>river,'굽이물 마을');
     }catch(error){say('굽이물 마을을 열지 못했습니다. '+error.message);}
   };
+  async function openScaleStudy(layout, ask){
+    const label=layout==='expanded'?'8.1-A 공간 확장':'8.1-A 압축 배치';
+    try{
+      const study=await map.fetchScaleStudy(layout);
+      if(ask)loadPreset(()=>study,label);
+      else{draft=study;refresh();fit();say(label+' 프리셋을 열었습니다.');}
+    }catch(error){say(label+'을 열지 못했습니다. '+error.message);}
+  }
+  $('scaleExpanded').onclick=()=>openScaleStudy('expanded',true);
+  $('scaleCompact').onclick=()=>openScaleStudy('compact',true);
   $('makeBorder').onclick=()=>{
     if(!isOutside())return;
     const area=current(),cells=traversal.perimeter(area),list=objects();
@@ -494,6 +504,8 @@
     };
     Promise.all([map.tilesReady,water.ready,terrainArt.ready]).then(draw);
     refresh();fit();
+    const study=new URLSearchParams(location.search).get('study');
+    if(study==='expanded'||study==='compact')openScaleStudy(study,false);
   }
   $('catalog').addEventListener('load',init);
   if($('catalog').contentWindow?.FishingAquariumMapCatalog)init();
