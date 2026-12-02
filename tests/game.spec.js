@@ -2116,6 +2116,12 @@ for(const [layout,door,bank] of [['expanded',192,336],['compact',218,304]]){
     expect(await stand(142,240)).toBe(true);
     expect(await stand(1520,272)).toBe(false);
     expect(await stand(1616,272)).toBe(true);
+    // Wait until the camera has settled before converting the door's world position.
+    await page.waitForFunction(()=>{
+      const debug=window.FishingAquariumDebug;
+      const destination=debug.player().y-debug.viewport().height/2;
+      return Math.abs(debug.camera().y-destination)<1;
+    });
     await clickWorld(page,door,531);
     await expect.poll(scene).toBe('home');
     await clickWorld(page,160,284);
@@ -2297,4 +2303,121 @@ test('8.1-C 공간이 부족한 구형 가구와 생물은 탭에서 복구 가�
   await page.locator('[data-panel="aquarium"]').click();
   await expect(page.getByRole('button',{name:'다시 배치'}).first()).toBeVisible();
   expect((await save()).placed).toEqual(snapshot.placed);
+});
+
+test('8.1-C.1 신규 24×16 전시관에는 메인 수조만 있고 지급품이 생기지 않는다',async({page})=>{
+  await page.goto(RENEWED+'&start=aquarium');
+  const panel=page.locator('#modalContent');
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug?.aquariumSize())).toEqual({cols:24,rows:16});
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.player())).toMatchObject({x:144,y:416});
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.canStand(176,330))).toBe(true);
+  const fixtures=await page.evaluate(async()=>(await window.FishingAquariumMap.fetchRenewedVillage()).scenes.aquarium.objects);
+  expect(fixtures).toEqual([]);
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(panel.getByRole('button',{name:'메인 수조 관리'})).toHaveCount(1);
+  await expect(panel.getByRole('button',{name:'수조 관리',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('#buildButton').click();
+  await expect(panel.getByRole('button',{name:'배치 시작'})).toHaveCount(3);
+  for(const button of await panel.getByRole('button',{name:'배치 시작'}).all())await expect(button).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
+  expect(await read()).toMatchObject({money:0,placed:[],buildInventory:{smallTank:0,rug:0,plant:0},aquarium:{rooms:[{x:0,y:0}]}});
+  await page.reload();
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(panel.getByRole('button',{name:'메인 수조 관리'})).toHaveCount(1);
+  expect((await read()).placed).toEqual([]);
+});
+
+async function recordAquariumDrawOrder(page){
+  await page.addInitScript(()=>{
+    window.aquariumDraws=[];
+    window.aquariumRightmostVisitor=0;
+    const ctx=CanvasRenderingContext2D.prototype;
+    const clear=ctx.clearRect,draw=ctx.drawImage,fill=ctx.fillRect;
+    ctx.clearRect=function(...args){
+      if(this.canvas.id==='worldCanvas')window.aquariumDraws=[];
+      return clear.apply(this,args);
+    };
+    ctx.drawImage=function(image,...args){
+      if(this.canvas.id==='worldCanvas'){
+        const match=image?.src?.match(/\/(rug|player|tank)\.png(?:\?|$)/);
+        if(match)window.aquariumDraws.push(match[1]);
+      }
+      return draw.call(this,image,...args);
+    };
+    ctx.fillRect=function(...args){
+      if(this.canvas.id==='worldCanvas'){
+        if(this.fillStyle==='#b96f6c')window.aquariumDraws.push('placed-rug');
+        if(this.fillStyle==='#d98b70'){
+          window.aquariumDraws.push('visitor');
+          window.aquariumRightmostVisitor=Math.max(window.aquariumRightmostVisitor,this.getTransform().e);
+        }
+      }
+      return fill.apply(this,args);
+    };
+  });
+}
+
+test('8.1-C.1 편집 지도 러그를 수조와 플레이어 및 방문객보다 먼저 그린다',async({page})=>{
+  await recordAquariumDrawOrder(page);
+  await page.addInitScript(()=>{
+    Math.random=()=>0;
+    localStorage.setItem('fishingAquarium_mapEditor_v1',JSON.stringify({version:1,scenes:{
+      village:{width:2048,height:1344,theme:'renewed',objects:[]},
+      aquarium:{width:768,height:512,objects:[
+        {id:'spawn:player',x:352,y:373,w:24,h:32},
+        {id:'custom:floor-rug',asset:'rug',x:206,y:320,w:252,h:113,collision:null}
+      ]}
+    }}));
+    localStorage.setItem('fishingAquarium_mapPlay_v1',JSON.stringify({
+      version:31,absoluteMinutes:660,story:{firstTankRepaired:true,stage:3},
+      aquarium:{layoutSize:[24,16],isOpen:true,displayed:{carp:2}}
+    }));
+  });
+  await page.goto('/prototype/v3/?map=draft&start=aquarium');
+  await page.evaluate(()=>window.FishingAquariumArt.ready);
+  await expect.poll(()=>page.evaluate(()=>window.aquariumDraws),{timeout:9000}).toEqual(
+    expect.arrayContaining(['rug','tank','player','visitor']));
+  await expect.poll(()=>page.evaluate(()=>window.aquariumRightmostVisitor+window.FishingAquariumDebug.camera().x),
+    {timeout:9000}).toBeGreaterThan(220);
+  const order=await page.evaluate(()=>window.aquariumDraws);
+  for(const marker of ['tank','player','visitor'])expect(order.indexOf('rug')).toBeLessThan(order.indexOf(marker));
+});
+
+test('8.1-C.1 기존 가구·전시 상태를 보존하고 확장 방에 보유 러그를 설치한다',async({page})=>{
+  await recordAquariumDrawOrder(page);
+  await page.addInitScript(key=>{
+    if(localStorage.getItem(key))return;
+    localStorage.setItem(key,JSON.stringify({
+      version:31,scene:'aquarium',absoluteMinutes:600,money:815,player:{x:910,y:400,dir:'up'},
+      story:{firstTankRepaired:true,stage:3},aquarium:{layoutSize:[24,16],rooms:[{x:0,y:0},{x:1,y:0}],
+        displayed:{minnow:3},totalVisitors:7},
+      buildInventory:{smallTank:1,rug:1,plant:0},
+      placed:[{uid:'previous-tank',type:'smallTank',tx:18,ty:5,rot:0,fish:{carp:2}}]
+    }));
+  },RENEWED_SAVE);
+  await page.goto(RENEWED);
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.camera().x>200);
+  await page.locator('#buildButton').click();
+  await page.locator('.build-item').filter({hasText:'봄빛 러그'}).getByRole('button',{name:'배치 시작'}).click();
+  await clickWorld(page,910,322);
+  await expect(page.locator('#toast')).toContainText('설치 완료');
+  await expect.poll(()=>page.evaluate(()=>window.aquariumDraws),{timeout:7000}).toEqual(expect.arrayContaining(['placed-rug','player']));
+  const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
+  const installed=await read();
+  expect(installed).toMatchObject({money:815,buildInventory:{smallTank:1,rug:0,plant:0},
+    aquarium:{layoutSize:[24,16],rooms:[{x:0,y:0},{x:1,y:0}],displayed:{minnow:3},totalVisitors:7},
+    placed:[{uid:'previous-tank',fish:{carp:2}},{type:'rug',tx:28,ty:10}]});
+  await page.keyboard.down('KeyW');
+  try{
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.player().y)).toBeLessThan(371);
+  }finally{await page.keyboard.up('KeyW');}
+  const order=await page.evaluate(()=>window.aquariumDraws);
+  expect(order.indexOf('placed-rug')).toBeLessThan(order.indexOf('player'));
+  await page.reload();
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  expect((await read()).placed).toEqual(installed.placed);
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.saveStatus().migrated)).toBe(false);
 });
