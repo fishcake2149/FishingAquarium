@@ -16,10 +16,11 @@ const animateWater=new URLSearchParams(location.search).get('water')!=='static'&
   !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mapMode=new URLSearchParams(location.search).get('map');
 const scaleStudy=['scale-expanded','scale-compact'].includes(mapMode);
+const renewal=mapMode==='river-renewed';
 let editedMap=null;
 if(mapMode==='village6'||mapMode==='traversal')editedMap=MAP.validate(mapMode==='traversal'?MAP.traversalPreset():MAP.villagePreset());
-if(mapMode==='river'||scaleStudy){
-  try{editedMap=scaleStudy?await MAP.fetchScaleStudy(mapMode.slice(6)):await MAP.fetchRiverVillage();}
+if(mapMode==='river'||scaleStudy||renewal){
+  try{editedMap=scaleStudy?await MAP.fetchScaleStudy(mapMode.slice(6)):renewal?await MAP.fetchRenewedVillage():await MAP.fetchRiverVillage();}
   catch(error){console.warn('굽이물 마을 로드 오류:',error);document.body.textContent='굽이물 마을을 불러오지 못했습니다.';return;}
 }
 if(mapMode==='draft'||mapMode==='published'){
@@ -93,7 +94,7 @@ function customSolid(scene,x,y,r){
 }
 const PLAYTEST=new URLSearchParams(location.search).get('playtest')==='stage45';
 const CONFIG={...BASE_CONFIG,aquariumCols:editedMap?.scenes.aquarium.width/TILE||MAP.aquarium.cols,aquariumRows:editedMap?.scenes.aquarium.height/TILE||MAP.aquarium.rows,
-  ...(scaleStudy?{saveKey:'fishingAquarium_'+mapMode,legacyV3Key:'fishingAquarium_'+mapMode+'_legacy'}:mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
+  ...(scaleStudy||renewal?{saveKey:'fishingAquarium_'+mapMode,legacyV3Key:'fishingAquarium_'+mapMode+'_legacy'}:mapMode==='river'?{saveKey:'fishingAquarium_riverVillage',legacyV3Key:'fishingAquarium_riverVillage_legacy'}:mapMode==='traversal'?{saveKey:'fishingAquarium_traversalPreview',legacyV3Key:'fishingAquarium_traversalPreview_legacy'}:mapMode==='village6'?{saveKey:'fishingAquarium_village6',legacyV3Key:'fishingAquarium_village6_legacy'}:mapMode?{saveKey:'fishingAquarium_mapPlay_v1',legacyV3Key:'fishingAquarium_mapPlay_legacy'}:PLAYTEST?{saveKey:'fishingAquarium_playtest_stage45',legacyV3Key:'fishingAquarium_playtest_stage45_legacy'}:{})};
 if(mapMode==='village6'||mapMode==='traversal')document.title+=' · 새 마을';
 if(mapMode==='river')document.title+=' · 굽이물 마을';
 if(PLAYTEST)document.title+=' · PC 플레이 테스트';
@@ -694,6 +695,7 @@ function questInfo(){if(!state.story.firstTankRepaired)return{title:'다시 물�
 function locationName(){if(state.scene==='home')return'연못 마을 · 주택';if(state.scene==='shop')return'연못 마을 · 마르코 상점';if(state.scene==='aquarium'){const room=ROOM_GEOMETRY.locate(state.player.x,state.player.y);if(room.x||room.y)return `아쿠아리움 · 방 (${room.x}, ${room.y})`;if(rectContains(managerRoom,state.player.x,state.player.y))return'연못 마을 · 아쿠아리움 관리자실';return'연못 마을 · 낡은 아쿠아리움'}const p=state.player;if(villageEdit?.blank){
   const stop=customObjects.village.find(o=>o.asset==='bus-stop');
   if(stop&&dist(p.x,p.y,stop.x+stop.w/2,stop.y+stop.h)<170)return'연못 마을 · 버스정류장';
+  if(renewal)return '굽이물 마을 · 리뉴얼';
   if(scaleStudy)return mapMode==='scale-expanded'?'굽이물 마을 · 공간 확장':'굽이물 마을 · 압축 배치';
   if(mapMode==='river')return '굽이물 마을';
   if(mapMode==='village6'&&p.x>=8*TILE&&p.x<16*TILE&&p.y>=10*TILE&&p.y<16*TILE)return'연못 마을 · 중앙 광장';
@@ -794,7 +796,7 @@ function prepareVillageLayers(){
   }
   const base=surface(),pen=base.getContext('2d');
   pen.imageSmoothingEnabled=false;
-  MAP.drawFloor(pen,'grass',{x:0,y:0,w:width,h:height});
+  MAP.drawFloor(pen,MAP.floorArt('grass',villageEdit.theme),{x:0,y:0,w:width,h:height});
   MAP.drawTiles(pen,villageEdit,0,0,'grass',true,null,null,false);
   const waves=[];
   for(const [key,depth] of Object.entries(villageEdit.tiles||{})){
@@ -821,7 +823,7 @@ function drawVillageGround(){
     }
     return;
   }
-  if(villageEdit?.blank){MAP.drawFloor(ctx,'grass',{x:0,y:0,w:villageEdit.width,h:villageEdit.height},camera.x,camera.y);MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,'grass',true,waterTime);return;}
+  if(villageEdit?.blank){MAP.drawFloor(ctx,MAP.floorArt('grass',villageEdit.theme),{x:0,y:0,w:villageEdit.width,h:villageEdit.height},camera.x,camera.y);MAP.drawTiles(ctx,villageEdit,camera.x,camera.y,'grass',true,waterTime);return;}
   ctx.fillStyle='#3f5f49';ctx.fillRect(0,0,VIEW.w,VIEW.h);
   ctx.save();ctx.translate(-camera.x,-camera.y);ctx.fillStyle='#304c3d';for(let x=-180;x<CONFIG.villageCols*TILE+260;x+=320){ctx.beginPath();ctx.moveTo(x,270);ctx.lineTo(x+95,90+(Math.abs(x/320)%3)*34);ctx.lineTo(x+190,150);ctx.lineTo(x+340,270);ctx.closePath();ctx.fill()}ctx.restore();
   for(const t of darkForest)drawConifer(t);
@@ -848,7 +850,7 @@ function drawBusStop(){const s=w2s(busShelter.x,busShelter.y),L=lighting();if(AR
 function drawBuilding(b){
   const r=tileRect(b);if(!visible(rect(r.x-28,r.y-48,r.w+56,r.h+75)))return;const s=w2s(r.x,r.y),L=lighting();
   const legacyHouseArt={workshop:'house-wood',homeA:'house-small',homeB:'house-standard',homeC:'house-large',homeD:'house-wood'};
-  if(ART.draw(ctx,legacyHouseArt[b.id]||b.kind,s.x,s.y-12,r.w,r.h+12)){
+  if(ART.draw(ctx,MAP.villageArt(legacyHouseArt[b.id]||b.kind,villageEdit?.theme),s.x,s.y-12,r.w,r.h+12)){
     if(b.kind==='workshop')pixelText(b.label,s.x+r.w/2,s.y+r.h+14,9,'#fff0bd','center');
     return;
   }
@@ -1104,13 +1106,14 @@ window.FishingAquariumDebug=Object.freeze({canStand:(x,y)=>isPositionFree(x,y,11
 const terrainColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',water:'#559eac',wall:'#865e44',floor:'#e3ba9d',exit:'#6a4830'};
 function drawEditedObject(o){
   const s=w2s(o.x,o.y);
+  const art=MAP.villageArt(o.asset,state.scene==='village'?villageEdit?.theme:null);
   if(s.x+o.w<0||s.y+o.h<0||s.x>VIEW.w||s.y>VIEW.h)return;
   if(o.asset==='fence'&&o.rotation===90){
     ctx.save();ctx.translate(s.x+o.w,s.y);ctx.rotate(Math.PI/2);
-    const drawn=ART.draw(ctx,o.asset,0,0,o.h,o.w);ctx.restore();
+    const drawn=ART.draw(ctx,art,0,0,o.h,o.w);ctx.restore();
     if(drawn)return;
   }
-  if(ART.draw(ctx,o.asset,s.x,s.y,o.w,o.h))return;
+  if(ART.draw(ctx,art,s.x,s.y,o.w,o.h))return;
   ctx.fillStyle=terrainColors[o.asset]||'#9a674c';
   ctx.fillRect(s.x,s.y,o.w,o.h);
   if(!terrainColors[o.asset])pixelText({flower:'✿',bench:'벤치',plant:'♣'}[o.asset]||'',s.x+4,s.y+o.h*.7,12);

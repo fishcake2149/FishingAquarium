@@ -116,6 +116,20 @@
     return validate(await response.json());
   }
 
+  const renewedUrl=new URL('../maps/river-renewed.json',document.currentScript.src);
+  async function fetchRenewedVillage(){
+    const response=await fetch(renewedUrl);
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    return validate(await response.json());
+  }
+  const renewedAssets=['house-small','house-standard','house-large','house-wood','shop','aquarium',
+    'pine','rock','shrub','flower','planter','plant','grass-tuft','aquatic-plant',
+    'bench','fence','lamp','signpost','bus','bus-stop'];
+  const villageArt=(asset,theme)=>theme!=='renewed'?asset:
+    asset==='tree'?'tree-scale-study':renewedAssets.includes(asset)?'renewed-'+asset:asset;
+  const floorArt=(type,theme)=>theme==='renewed'&&['grass','dirt','stone','sand'].includes(type)?
+    'renewed-'+type:type;
+
   async function fetchScaleStudy(layout){
     const map=await fetchRiverVillage(), village=map.scenes.village;
     const expanded=layout==='expanded';
@@ -148,7 +162,7 @@
   const water=window.FishingAquariumWater;
   const tileColors={grass:'#77a267',dirt:'#b88d6c',stone:'#92938a',sand:'#e7bf82',wood:'#bc844e',ceramic:'#dbb69e',near:'#72b9bd',mid:'#4797aa',far:'#32798f'};
   const required=['spawn:player','building:aquarium','building:shop','npc:bruno'];
-  const terrainTextures = ['grass','dirt','stone','sand','wood','ceramic'];
+  const terrainTextures = ['grass','dirt','stone','sand','wood','ceramic','renewed-grass','renewed-dirt','renewed-stone','renewed-sand'];
   const tileImages = new Map();
   const tileRoot = new URL('../assets/pixel/',document.currentScript.src);
   const tilesReady = Promise.all(terrainTextures.map(type=>new Promise(resolve=>{
@@ -160,7 +174,7 @@
   const waterTile=type=>['near','mid','far'].includes(type);
   function paintTexture(ctx,type,tx,ty,x,y){
     const image=tileImages.get(type);
-    if(!image){ctx.fillStyle=tileColors[type];ctx.fillRect(x,y,32,32);return;}
+    if(!image){ctx.fillStyle=tileColors[type.replace(/^renewed-/,'')];ctx.fillRect(x,y,32,32);return;}
     // Alternating mirrored blocks preserve their shared outer pixels.
     const offset=n=>((n%8)+8)%8;
     const u=offset(tx),v=offset(ty), flipX=u>=4,flipY=v>=4;
@@ -189,15 +203,15 @@
   }
   const edgeTile=document.createElement('canvas');edgeTile.width=edgeTile.height=32;
   const edgeCtx=edgeTile.getContext('2d');
-  function drawTerrainTile(ctx,type,tx,ty,x,y,tiles,base){
-    paintTexture(ctx,type,tx,ty,x,y);
+  function drawTerrainTile(ctx,type,tx,ty,x,y,tiles,base,theme){
+    paintTexture(ctx,floorArt(type,theme),tx,ty,x,y);
     if(base!=='grass'||!['dirt','stone','sand'].includes(type))return;
     const grass=(a,b)=>(tiles[a+','+b]||base)==='grass';
     const mask=[[0,-1],[1,0],[0,1],[-1,0],[-1,-1],[1,-1],[1,1],[-1,1]]
       .reduce((bits,[dx,dy],i)=>grass(tx+dx,ty+dy)?bits|(1<<i):bits,0);
     if(!mask)return;
     edgeCtx.clearRect(0,0,32,32);
-    paintTexture(edgeCtx,'grass',tx,ty,0,0);
+    paintTexture(edgeCtx,floorArt('grass',theme),tx,ty,0,0);
     edgeCtx.globalCompositeOperation='destination-in';
     edgeCtx.drawImage(pathEdge(mask),0,0);
     edgeCtx.globalCompositeOperation='source-over';
@@ -268,8 +282,8 @@
     };
     const paint=(tx,ty,type)=>{
       const px=tx*32-x,py=ty*32-y;
-      if(waterTile(type))water.drawTile(ctx,type,tx,ty,px,py,depthAt,waterTime,waves);
-      else drawTerrainTile(ctx,type,tx,ty,px,py,entries,base);
+      if(waterTile(type))water.drawTile(ctx,type,tx,ty,px,py,depthAt,waterTime,waves,data.theme==='renewed');
+      else drawTerrainTile(ctx,type,tx,ty,px,py,entries,base,data.theme);
     };
     if(!Number.isFinite(data.width)||!Number.isFinite(data.height)){
       for(const [key,type] of Object.entries(entries)){
@@ -350,6 +364,7 @@
       if(scene==='village'){
         const output=result.scenes[scene];
         if(data.blank===true)output.blank=true;
+        if(data.theme==='renewed')output.theme='renewed';
         if(data.hidePond===true)output.hidePond=true;
         if(data.terrain!=null){
           if(typeof data.terrain!=='object'||Array.isArray(data.terrain)||Object.keys(data.terrain).length>65536)throw new Error('지형 경계 목록이 잘못되었습니다.');
@@ -366,5 +381,5 @@
     }
     return result;
   }
-  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,fetchRiverVillage,fetchScaleStudy,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
+  window.FishingAquariumMap = Object.freeze({aquarium,trees,npcSchedules,storageKey,assets,houses,tileColors,required,furnishings,houseRoom,villagePreset,traversalPreset,fetchRiverVillage,fetchScaleStudy,fetchRenewedVillage,renewedAssets,villageArt,floorArt,pondBoundaryScale,pondDistance,pondDepth,drawTiles,drawFloor,tilesReady,validate});
 })();

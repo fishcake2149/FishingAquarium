@@ -238,7 +238,7 @@
     ctx.setTransform(view.scale,0,0,view.scale,view.x,view.y);
     ctx.imageSmoothingEnabled=false;
     const area=current(), ground=isOutside()?'grass':scene==='aquarium'&&!houseId?'ceramic':'wood';
-    map.drawFloor(ctx,ground,{x:0,y:0,w:area.width,h:area.height},0,0,false);
+    map.drawFloor(ctx,map.floorArt(ground,area.theme),{x:0,y:0,w:area.width,h:area.height},0,0,false);
     const list=objects(), legacyPond=originalPond(list);
     if(scene==='village'&&!houseId&&!current().blank){
       const terrain=baseline.terrain;
@@ -263,7 +263,7 @@
       ctx.stroke();
     }
     for(const o of list.sort(order)){
-      const img=traversal.passage(o.asset)?null:images.get(o.id)||images.get(o.asset);
+      const img=traversal.passage(o.asset)?null:images.get(o.id)||images.get(map.villageArt(o.asset,area.theme))||images.get(o.asset);
       if(img?.complete&&img.naturalWidth){
         const sprite=o.id.startsWith('npc:')||o.id==='spawn:player';
         if(sprite)ctx.drawImage(img,0,0,img.naturalWidth/4,img.naturalHeight/4,o.x,o.y,o.w,o.h);
@@ -438,6 +438,14 @@
       else{draft=study;refresh();fit();say(label+' 프리셋을 열었습니다.');}
     }catch(error){say(label+'을 열지 못했습니다. '+error.message);}
   }
+  async function openRenewal(ask){
+    try{
+      const village=await map.fetchRenewedVillage();
+      if(ask)loadPreset(()=>village,'8.1-B 굽이물 마을');
+      else{draft=village;refresh();fit();say('8.1-B 굽이물 마을을 열었습니다.');}
+    }catch(error){say('8.1-B 마을을 열지 못했습니다. '+error.message);}
+  }
+  $('riverRenewed').onclick=()=>openRenewal(true);
   $('scaleExpanded').onclick=()=>openScaleStudy('expanded',true);
   $('scaleCompact').onclick=()=>openScaleStudy('compact',true);
   $('makeBorder').onclick=()=>{
@@ -491,6 +499,9 @@
       if(!item.preview||item.action!=='object'||images.has(item.id))continue;
       const img=new Image();images.set(item.id,img);img.onload=draw;img.src=artUrl(item.preview);
     }
+    for(const id of map.renewedAssets){
+      const key='renewed-'+id,img=new Image();images.set(key,img);img.onload=draw;img.src=artUrl(key);
+    }
     for(const [id,label] of categories){
       const tab=button(label,()=>{category=id;$('assetSearch').value='';renderPalette();});
       tab.type='button';tab.id='category-'+id;tab.dataset.category=id;tab.setAttribute('role','tab');tab.setAttribute('aria-controls','palette');
@@ -505,6 +516,7 @@
     Promise.all([map.tilesReady,water.ready,terrainArt.ready]).then(draw);
     refresh();fit();
     const study=new URLSearchParams(location.search).get('study');
+    if(study==='renewed')openRenewal(false);
     if(study==='expanded'||study==='compact')openScaleStudy(study,false);
   }
   $('catalog').addEventListener('load',init);

@@ -45,13 +45,13 @@
     return (bits^(bits>>>16))>>>0;
   }
   const offsets=[[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]];
-  function staticTile(depth,variant,neighbors){
-    const key=depth+variant+neighbors.map(type=>type?.[0]||'-').join('');
+  function staticTile(depth,variant,neighbors,renewed){
+    const key=(renewed?'r':'')+depth+variant+neighbors.map(type=>type?.[0]||'-').join('');
     if(tiles.has(key))return tiles.get(key);
     const canvas=surface(size,size),ctx=canvas.getContext('2d');
     const image=ctx.createImageData(size,size);
     const texture=samples.get(depth),base=palette[depth];
-    const colors=neighbors.map(type=>palette[type]||shore);
+    const colors=neighbors.map(type=>palette[type]||(renewed?[198,207,159]:shore));
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       // At a shared depth edge each tile approaches the same midpoint.
       // The bilinear corner also includes the diagonal for 1-tile channels.
@@ -77,10 +77,10 @@
     return canvas;
   }
 
-  function drawTile(ctx,depth,tx,ty,x,y,depthAt,time,waves=true){
+  function drawTile(ctx,depth,tx,ty,x,y,depthAt,time,waves=true,renewed=false){
     const seed=hash(tx,ty);
     const neighbors=depthAt?offsets.map(([dx,dy])=>depthAt(tx+dx,ty+dy)):Array(9).fill(depth);
-    ctx.drawImage(staticTile(depth,seed%4,neighbors),x,y);
+    ctx.drawImage(staticTile(depth,seed%4,neighbors,renewed),x,y);
     const detail=seed>>>4;
     const prop=depth==='near'&&detail%9===0?'stones':
       depth==='near'&&detail%7===0||depth==='mid'&&detail%17===0?'grass':null;
