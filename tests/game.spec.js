@@ -2116,6 +2116,12 @@ for(const [layout,door,bank] of [['expanded',192,336],['compact',218,304]]){
     expect(await stand(142,240)).toBe(true);
     expect(await stand(1520,272)).toBe(false);
     expect(await stand(1616,272)).toBe(true);
+    // Wait until the camera has settled before converting the door's world position.
+    await page.waitForFunction(()=>{
+      const debug=window.FishingAquariumDebug;
+      const destination=debug.player().y-debug.viewport().height/2;
+      return Math.abs(debug.camera().y-destination)<1;
+    });
     await clickWorld(page,door,531);
     await expect.poll(scene).toBe('home');
     await clickWorld(page,160,284);
