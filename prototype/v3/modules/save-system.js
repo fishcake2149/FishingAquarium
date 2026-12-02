@@ -57,7 +57,11 @@
       const equipment = object(s.equipment);
       const aquarium = object(s.aquarium);
       const roomList=roomGeometry.normalize(aquarium.rooms,issue=>report.issues.push(issue));
-      const bounds=roomGeometry.view(roomList).bounds;
+      const layoutSize=Array.isArray(aquarium.layoutSize)&&aquarium.layoutSize.length===2&&
+        aquarium.layoutSize.every(n=>Number.isSafeInteger(n)&&n>=8&&n<=256)?aquarium.layoutSize:null;
+      const sourceGeometry=config.compactLayout&&layoutSize?roomApi.createGeometry(...layoutSize):roomGeometry;
+      const bounds=sourceGeometry.view(roomList).bounds;
+      const oldBounds=config.compactLayout&&!layoutSize?roomApi.createGeometry(46,27).view(roomList).bounds:bounds;
       const story = object(s.story);
       const stats = object(s.stats);
       const buildInventory = object(s.buildInventory);
@@ -76,8 +80,8 @@
         lastSettlement: null,
         scene: SCENES.has(s.scene) ? s.scene : d.scene,
         player: {
-          x: s.scene==='aquarium'&&roomList.length>1?finite(player.x,d.player.x,bounds.x,bounds.x+bounds.w):finite(player.x, d.player.x, 0, config.villageCols * 32),
-          y: s.scene==='aquarium'&&roomList.length>1?finite(player.y,d.player.y,bounds.y,bounds.y+bounds.h):finite(player.y, d.player.y, 0, config.villageRows * 32),
+          x: s.scene==='aquarium'&&roomList.length>1?finite(player.x,d.player.x,oldBounds.x,oldBounds.x+oldBounds.w):finite(player.x, d.player.x, 0, config.villageCols * 32),
+          y: s.scene==='aquarium'&&roomList.length>1?finite(player.y,d.player.y,oldBounds.y,oldBounds.y+oldBounds.h):finite(player.y, d.player.y, 0, config.villageRows * 32),
           dir: DIRECTIONS.has(player.dir) ? player.dir : d.player.dir
         },
         inventory: {
@@ -100,6 +104,7 @@
         aquarium: {
           ...d.aquarium,
           rooms: roomList,
+          ...(layoutSize?{layoutSize:[...layoutSize]}:{}),
           displayed: sanitizeCounts(aquarium.displayed, speciesIds, report, 'aquarium.displayed'),
           mainTankCapacity: integer(aquarium.mainTankCapacity, d.aquarium.mainTankCapacity, 1, 999),
           ticketPrice: integer(aquarium.ticketPrice, d.aquarium.ticketPrice, 0, 9999),
@@ -158,8 +163,9 @@
         state.placed.push({
           uid: typeof entry.uid === 'string' && entry.uid ? entry.uid : `recovered-${index + 1}`,
           type: entry.type,
-          tx: integer(entry.tx, 2, 0, config.aquariumCols - 1),
-          ty: integer(entry.ty, 2, 0, config.aquariumRows - 1),
+          tx: config.compactLayout?integer(entry.tx,2,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER):integer(entry.tx, 2, 0, config.aquariumCols - 1),
+          ty: config.compactLayout?integer(entry.ty,2,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER):integer(entry.ty, 2, 0, config.aquariumRows - 1),
+          ...(entry.stored===true?{stored:true}:{}),
           rot: integer(entry.rot, 0, 0, 3),
           fish: sanitizeCounts(entry.fish, speciesIds, report, `placed.${index}.fish`)
         });
@@ -216,6 +222,18 @@
     function save(state) {
       try {
         const normalized = normalize(state);
+        if(config.compactLayout){
+          const backupKey=config.saveKey+':before-24x16';
+          const previous=storage.getItem(config.saveKey);
+          if(previous&&!storage.getItem(backupKey)){
+            let alreadyCompact=false;
+            try{
+              const size=JSON.parse(previous)?.aquarium?.layoutSize;
+              alreadyCompact=size?.[0]===config.aquariumCols&&size?.[1]===config.aquariumRows;
+            }catch{/* keep the original bytes even if corrupt */}
+            if(!alreadyCompact)storage.setItem(backupKey,previous);
+          }
+        }
         storage.setItem(config.saveKey, JSON.stringify(normalized.state));
         return { ok: true, ...normalized };
       } catch (error) {
