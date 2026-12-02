@@ -269,3 +269,46 @@
 .developer-weather-actions{display:flex;gap:6px;margin-top:9px}
 .developer-weather-actions button{padding:5px 8px;background:#67482f;border:1px solid #b78e5d;cursor:pointer}
 .developer-tools [role="status"]{margin:8px 0 0;color:#e0c39d;min-height:1.4em}
+
+/* Desktop-only developer workbench. The play HUD retains its own layout. */
+.workbench{z-index:24;width:min(510px,calc(100% - 24px));height:auto;max-height:calc(100% - 24px);overflow:hidden;background:#18242b;color:#e8edf0;border:1px solid #4a656f;box-shadow:0 12px 35px #10192199;border-radius:10px;font:13px/1.45 system-ui,sans-serif;color-scheme:dark}
+.workbench[hidden],.workbench-editor[hidden],.workbench [hidden]{display:none!important}
+.workbench[open]{display:flex;flex-direction:column}
+.workbench:not([open]){height:auto!important;width:max-content!important}
+.workbench summary{flex:none;background:#253842;color:#f0f5f6;padding:9px 12px;font-weight:700}
+.workbench summary small{color:#b2d4d3;margin-left:12px;font-weight:500}
+.workbench:not([open]) summary small,.workbench:not([open]) footer,.workbench:not([open]) .workbench-body{display:none}
+.workbench-body{min-height:0;display:grid;grid-template-columns:126px minmax(0,1fr);flex:1;overflow:auto}
+#devTabs{background:#1c2a31;padding:8px;display:flex;flex-direction:column;gap:3px;align-self:stretch}
+.workbench button{background:#243841;border:1px solid #547079;border-radius:5px;color:#eef5f6;font:inherit;padding:5px 8px;cursor:pointer}
+.workbench button:hover{background:#34515b}
+#devTabs button{text-align:left;border-color:transparent;padding:7px 8px;white-space:nowrap}
+.workbench button[aria-selected="true"]{background:#3a6064;color:#f0ffff;border-color:#82adad}
+.workbench-content{padding:9px 11px;min-width:0}
+#devSubtabs{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
+.workbench article{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.workbench article p{margin:0 0 4px;flex-basis:100%;color:#bdcfd5}
+.workbench article label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.workbench input:not([type="range"]):not([type="checkbox"]),.workbench select{max-width:100%;font:inherit;background:#142229;border:1px solid #547079;border-radius:4px;color:inherit;padding:4px 6px}
+.workbench input[type="number"]{width:110px}
+.workbench .developer-weather-choice select{margin-left:7px}
+.workbench .developer-weather-fields{border-color:#435861}
+.workbench .developer-weather-actions button{background:#243841;border-color:#547079}
+.workbench .developer-weather-fields label{grid-template-columns:6.4em minmax(24px,1fr) 3.2em}
+.workbench input{accent-color:#98c8c3}
+.workbench-readout{margin:2px 0 5px;padding:8px;background:#111d23;border-radius:5px;width:100%;max-height:180px;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:#d9ecec}
+.workbench-actions{display:flex;flex-wrap:wrap;gap:5px}
+.workbench-danger{padding:8px;background:#422a2e;border:1px solid #986367;border-radius:6px}
+.workbench-danger button{background:#683e45;border-color:#ba8085}
+.workbench footer{background:#203039;display:flex;align-items:center;gap:8px;padding:5px 8px;flex:none}
+.workbench footer p[role="status"]{flex:1;color:#bde4df;margin:0;font-size:11px}
+#devMove,#devResize{white-space:nowrap;touch-action:none}
+#devMove{cursor:move}
+#devResize{cursor:nwse-resize}
+.workbench-editor{position:absolute;inset:8px 8px 12% 8px;z-index:65;display:flex;flex-direction:column;background:#18242b;color:#eef7f8;border:1px solid #749196;box-shadow:0 16px 30px #111a24bb}
+.workbench-editor header{flex:none;display:flex;justify-content:space-between;align-items:center;padding:4px 10px}
+.workbench-editor button{background:#29414a;border:1px solid #82969b;padding:5px 9px;cursor:pointer}
+.workbench-editor iframe{width:100%;min-height:0;flex:1;border:0;background:#24323a}
+
+.workbench{max-width:calc(100% - 12px)}
+.workbench .developer-weather-actions{flex-wrap:wrap}

@@ -2421,3 +2421,163 @@ test('8.1-C.1 기존 가구·전시 상태를 보존하고 확장 방에 보유 
   expect((await read()).placed).toEqual(installed.placed);
   expect(await page.evaluate(()=>window.FishingAquariumDebug.saveStatus().migrated)).toBe(false);
 });
+
+const DEV82=RENEWED+'&developer=1';
+const DEV82_SAVE='fishingAquarium_dev82:'+RENEWED_SAVE;
+async function openWorkbench(page){
+  await page.goto(DEV82);
+  const panel=page.locator('#developerTools');
+  await expect(panel).toBeVisible();
+  await panel.locator('summary').click();
+  return panel;
+}
+const devTab=(panel,name)=>panel.getByRole('tab',{name,exact:true}).click();
+
+test('8.2 일반 저장과 개발 작업을 분리하고 골드·시간·저장 복원·초기화를 지원한다',async({page})=>{
+  await page.addInitScript(key=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,money:734,absoluteMinutes:600
+    }));
+  },RENEWED_SAVE);
+  await page.goto(RENEWED);
+  await expect(page.locator('#developerTools')).toBeHidden();
+  await expect(page.locator('#moneyText')).toHaveText('734G');
+  const panel=await openWorkbench(page);
+  await devTab(panel,'플레이어');await devTab(panel,'골드');
+  await panel.getByRole('spinbutton',{name:'골드',exact:true}).fill('200');
+  await panel.getByRole('button',{name:'금액 적용'}).click();
+  await panel.getByRole('button',{name:'100G 추가',exact:true}).click();
+  await expect(page.locator('#moneyText')).toHaveText('300G');
+  await devTab(panel,'환경 설정');await devTab(panel,'시간');
+  await panel.getByRole('button',{name:'정지 / 재개'}).click();
+  await panel.locator('#devTime').fill('03:30');
+  await panel.getByRole('button',{name:'시간 적용'}).click();
+  await expect(page.locator('#timeText')).toHaveText('03:30');
+  await panel.getByRole('button',{name:'1시간 진행'}).click();
+  await expect(page.locator('#timeText')).toHaveText('04:30');
+  await devTab(panel,'데이터 관리');
+  await panel.getByRole('button',{name:'개발 상태 저장'}).click();
+  await devTab(panel,'플레이어');
+  await panel.getByRole('button',{name:'100G 추가',exact:true}).click();
+  await devTab(panel,'데이터 관리');
+  page.once('dialog',dialog=>dialog.accept());
+  await panel.getByRole('button',{name:'저장본 불러오기'}).click();
+  await expect(page.locator('#moneyText')).toHaveText('300G');
+  const stored=await page.evaluate(([normal,dev])=>[normal,dev].map(k=>JSON.parse(localStorage.getItem(k))),[RENEWED_SAVE,DEV82_SAVE]);
+  expect(stored[0].money).toBe(734);
+  expect(stored[1]).toMatchObject({money:300,developerSettlementIndex:0});
+  await panel.locator('summary').click();
+  await expect(panel.getByRole('tab',{name:'데이터 관리'})).toHaveAttribute('aria-selected','true');
+  await devTab(panel,'초기화');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await panel.getByRole('button',{name:'개발 데이터 전체 초기화'}).click();
+  await expect(page.locator('#moneyText')).toHaveText('300G');
+  page.once('dialog',dialog=>dialog.accept());
+  await panel.getByRole('button',{name:'개발 데이터 전체 초기화'}).click();
+  await expect(page.locator('#moneyText')).toHaveText('0G');
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).money,RENEWED_SAVE)).toBe(734);
+});
+
+test('8.2 NPC 길 표시, 안전한 실내 이동, 테스트 재고 및 실측 성능',async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
+  const panel=await openWorkbench(page);
+  const size=await panel.boundingBox();
+  const resize=panel.locator('#devResize');
+  await resize.focus();await page.keyboard.press('ArrowRight');
+  expect((await panel.boundingBox()).width).toBeGreaterThan(size.width);
+  const move=panel.locator('#devMove');
+  await move.focus();await page.keyboard.press('ArrowRight');
+  expect((await panel.boundingBox()).x).toBeGreaterThan(size.x);
+  await devTab(panel,'NPC 관리');await devTab(panel,'경로 탐색');
+  await panel.getByRole('button',{name:'경로 표시 / 숨기기'}).click();
+  await expect(panel.locator('#devReadout')).toContainText('경로 표시 켜짐');
+  await panel.getByRole('button',{name:'경로 재계산'}).click();
+  await expect(panel.getByRole('status')).toContainText('다시 계산');
+  await devTab(panel,'플레이어');await devTab(panel,'순간이동');
+  await panel.getByLabel('이동 위치').selectOption('interior');
+  await panel.getByRole('button',{name:'이동하기'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('aquarium');
+  const free=await page.evaluate(()=>{const d=window.FishingAquariumDebug,p=d.player();return d.canStand(p.x,p.y);});
+  expect(free).toBe(true);
+  await devTab(panel,'아쿠아리움');await devTab(panel,'테스트 아이템');
+  await panel.getByLabel('기존 설치물').selectOption('rug');
+  await panel.getByRole('button',{name:'테스트 지급'}).click();
+  await expect(panel.locator('#devReadout')).toContainText('봄빛 러그 ×1');
+  await devTab(panel,'성능 분석');
+  await expect(panel.locator('#devReadout')).toContainText(/P99 \d+\.\dms/);
+  const [download]=await Promise.all([page.waitForEvent('download'),panel.getByRole('button',{name:'JSON 내보내기'}).click()]);
+  const data=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+  expect(data).toMatchObject({scene:'aquarium',averageFps:expect.any(Number),p99:expect.any(Number),objects:expect.any(Number)});
+  expect(data.averageFps).toBeGreaterThan(0);
+});
+
+test('8.2 통합 에디터의 타일·오브젝트 변경, 실행 취소와 개발 맵 적용',async({page})=>{
+  test.setTimeout(45000);
+  const panel=await openWorkbench(page);
+  await devTab(panel,'월드 편집');
+  await panel.getByRole('button',{name:'맵 에디터 열기'}).click();
+  const editor=page.frameLocator('iframe[title="통합 맵 에디터"]');
+  await expect(editor.locator('#status')).toContainText('8.1-B',{timeout:15000});
+  await editor.locator('#showGrid').uncheck();
+  await editor.locator('#tileTool').selectOption('brush');
+  await editor.locator('#tileKind').selectOption('stone');
+  await editor.locator('#canvas').click({position:{x:95,y:75}});
+  await expect(editor.locator('#undo')).toBeEnabled();
+  await editor.locator('#undo').click();
+  await editor.locator('#redo').click();
+  // Add a known object through the existing asset palette.
+  await editor.locator('#category-nature').click();
+  await editor.locator('#palette [data-asset="pine"]').click();
+  await editor.locator('#canvas').click({position:{x:110,y:80}});
+  await editor.locator('#play').click();
+  await expect(page).toHaveURL(/devDraft=/);
+  const state=await page.evaluate(()=>({
+    dev:JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1:developer82')),
+    ordinary:localStorage.getItem('fishingAquarium_mapEditor_v1')
+  }));
+  expect(state.ordinary).toBeNull();
+  expect(state.dev.scenes.village.objects).toHaveLength(255);
+});
+
+test('8.2 실제 개발 날씨·날짜와 04:00 정산 보호, 기존 아이템 지급',async({page})=>{
+  await page.addInitScript(key=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,absoluteMinutes:1650,money:100,developerSettlementIndex:0,
+      aquarium:{todayVisitors:5,todayTicketRevenue:25}
+    }));
+  },DEV82_SAVE);
+  const panel=await openWorkbench(page);
+  await panel.locator('#developerWeather').selectOption('rain');
+  await panel.getByRole('button',{name:'게임 날씨 적용'}).click();
+  await expect(page.locator('#weatherText')).toContainText('비');
+  await devTab(panel,'시간');
+  await panel.getByRole('button',{name:'정지 / 재개'}).click();
+  await panel.getByRole('button',{name:'1시간 진행'}).click();
+  await expect(page.locator('#moneyText')).toHaveText('125G');
+  await page.keyboard.press('Escape');
+  if(!await panel.locator('#devSubtabs').isVisible())await panel.locator('summary').click();
+  await panel.locator('#devTime').fill('03:30');
+  await panel.getByRole('button',{name:'시간 적용'}).click();
+  await panel.getByRole('button',{name:'1시간 진행'}).click();
+  await expect(page.locator('#moneyText')).toHaveText('125G');
+  await devTab(panel,'날짜');
+  await panel.getByRole('spinbutton',{name:'날짜',exact:true}).fill('4');
+  await panel.getByRole('button',{name:'날짜 적용'}).click();
+  await expect(page.locator('#dateText')).toContainText('4');
+  await devTab(panel,'플레이어');await devTab(panel,'인벤토리');
+  await panel.getByLabel('지급할 아이템').selectOption('iceBomb');
+  await panel.getByRole('button',{name:'테스트 지급'}).click();
+  await expect(panel.locator('#devReadout')).toContainText('iceBomb ×1');
+});
+
+test('8.2 터치 전용 브라우저에서는 개발자 도구를 초기화하지 않는다',async({browser})=>{
+  const context=await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:430,height:800}});
+  try{
+    const page=await context.newPage();
+    await page.goto(DEV82);
+    await expect(page.locator('#worldCanvas')).toBeVisible();
+    await expect(page.locator('#developerTools')).toBeHidden();
+    await expect(page.locator('#locationText')).toContainText('굽이물 마을');
+    expect(await page.evaluate(key=>localStorage.getItem(key),DEV82_SAVE)).toBeNull();
+  }finally{await context.close();}
+});

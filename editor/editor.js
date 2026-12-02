@@ -2,6 +2,10 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const map=window.FishingAquariumMap;
+  const params=new URLSearchParams(location.search);
+  const developerEditor=params.get('developer')==='1'&&
+    (!matchMedia('(any-pointer: coarse)').matches||matchMedia('(any-pointer: fine)').matches);
+  const editorKey=map.storageKey+(developerEditor?':developer82':'');
   const footprints=window.FishingAquariumCollision;
   const water=window.FishingAquariumWater;
   const traversal=window.FishingAquariumTraversal;
@@ -256,7 +260,7 @@
     map.drawTiles(ctx,area,0,0,isOutside()&&area.blank?'grass':undefined,false,null,legacyPond);
     if(isOutside())terrainArt.draw(ctx,area,list,compileGrid(list),0,0,true,$('showTraversal').checked);
     if(houseId&&!objects().some(o=>o.asset==='exit')){ctx.fillStyle='#6a4830';ctx.fillRect(current().width/2-24,current().height-48,48,24);}
-    if(view.scale>=.3){
+    if($('showGrid').checked&&view.scale>=.3){
       ctx.strokeStyle='#173f2833';ctx.lineWidth=1/view.scale;ctx.beginPath();
       for(let x=0;x<=current().width;x+=32){ctx.moveTo(x,0);ctx.lineTo(x,current().height);}
       for(let y=0;y<=current().height;y+=32){ctx.moveTo(0,y);ctx.lineTo(current().width,y);}
@@ -312,7 +316,7 @@
     paint(from,{x:from.x+(size-1)*32,y:from.y+(size-1)*32},drag.kind);
   }
   canvas.onpointerdown=e=>{
-    if(!draft)return;
+    if(!draft||developerEditor&&e.pointerType==='touch')return;
     canvas.focus();
     const s=screen(e),p=world(s),start=point(p),o=active()[0];
     if(e.button===1||e.button===2){drag={type:'pan',s,view:{...view}};canvas.setPointerCapture(e.pointerId);return;}
@@ -361,8 +365,10 @@
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove=e=>{
-    if(!drag)return;
+    if(!draft)return;
     const s=screen(e),p=world(s);
+    if(developerEditor)$('tileCoords').textContent=`타일 ${Math.floor(p.x/32)}, ${Math.floor(p.y/32)}`;
+    if(!drag)return;
     if(drag.type==='pan'){view.x=drag.view.x+s.x-drag.s.x;view.y=drag.view.y+s.y-drag.s.y;draw();return;}
     if(drag.type==='tiles'){
       if(drag.method==='rect'){draft=clone(drag.previous);paint(drag.p,p,drag.kind);}
@@ -395,8 +401,8 @@
     const s=screen(e),p=world(s);view.scale=clamp(view.scale*Math.exp(-e.deltaY*.002),.08,5);
     view.x=s.x-p.x*view.scale;view.y=s.y-p.y*view.scale;draw();
   },{passive:false});
-  const slot=()=>map.storageKey+($('draftName').value.trim()?':'+$('draftName').value.trim():'');
-  function save(){try{const value=JSON.stringify(map.validate(draft));localStorage.setItem(slot(),value);say('이 브라우저에 초안을 저장했습니다.');return true;}catch(error){say(error.message);return false;}}
+  const slot=()=>editorKey+($('draftName').value.trim()?':'+$('draftName').value.trim():'');
+  function save(){try{if(developerEditor&&localStorage.getItem(slot())&&!confirm('이 개발 초안을 덮어쓸까요?'))return false;const value=JSON.stringify(map.validate(draft));localStorage.setItem(slot(),value);say('이 브라우저에 초안을 저장했습니다.');return true;}catch(error){say(error.message);return false;}}
   $('save').onclick=save;
   $('restore').onclick=()=>{try{const raw=localStorage.getItem(slot());if(!raw)throw new Error('저장된 초안이 없습니다.');const clean=map.validate(JSON.parse(raw));change(()=>{draft=clean;selected.clear();});fit();say('초안을 불러왔습니다.');}catch(error){say(error.message);}};
   $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(map.validate(draft),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fishing-aquarium-map.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -405,6 +411,12 @@
   $('play').onclick=()=>{
     const missing=draft.scenes.village.blank?map.required.filter(id=>!draft.scenes.village.objects.some(o=>o.id===id&&!o.removed)):[];
     if(missing.length&&!confirm('필수 배치 누락: '+missing.join(', ')+'\n그래도 테스트할까요?'))return;
+    if(developerEditor){
+      if(!save())return;
+      if(parent!==window)parent.postMessage({type:'fishing-dev-play',scene,slot:$('draftName').value.trim()},location.origin);
+      else window.open('../prototype/v3/index.html?map=river-renewed&developer=1&devDraft='+encodeURIComponent($('draftName').value.trim())+'&start='+scene,'_blank','noopener');
+      return;
+    }
     if(save())window.open('../prototype/v3/index.html?map=draft&start='+scene+'&slot='+encodeURIComponent($('draftName').value.trim()),'_blank','noopener');
   };
   $('undo').onclick=()=>history(undo,redo);$('redo').onclick=()=>history(redo,undo);
@@ -478,13 +490,20 @@
   };
   $('showHit').onchange=draw;
   $('showZones').onchange=draw;
+  $('showGrid').onchange=draw;
   for(const [id,key] of [['mapWidth','width'],['mapHeight','height']])$(id).onchange=()=>change(()=>{current()[key]=$(id).valueAsNumber;});
   document.addEventListener('keydown',e=>{
     if(!draft||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();(e.shiftKey?$('redo'):$('undo')).click();}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('redo').click();}
     if(e.key==='Delete')$('delete').click();
-    if(e.key==='Escape'){tool('select');selected.clear();refresh();}
+    if(e.key==='Escape'){
+      if(drag?.previous){draft=drag.previous;drag=null;}
+      else if(developerEditor&&parent!==window&&!asset&&!selected.size&&!$('tileTool').value){
+        parent.postMessage({type:'fishing-dev-close'},location.origin);
+      }
+      tool('select');selected.clear();refresh();
+    }
   });
   new ResizeObserver(draw).observe(canvas);
   function init(){
@@ -492,7 +511,12 @@
     try{baseline=$('catalog').contentWindow.FishingAquariumMapCatalog;}catch(error){say(error.message);return;}
     if(!baseline){say('기준 맵을 불러오지 못했습니다. 페이지를 새로 고쳐 주세요.');return;}
     draft={version:1,scenes:Object.fromEntries(Object.entries(baseline.scenes).map(([id,s])=>[id,{width:s.width,height:s.height,objects:[]}]))};
-    const raw=localStorage.getItem(map.storageKey);
+    if(developerEditor){
+      $('draftName').value=params.get('slot')||'';
+      $('tileCoords').hidden=false;
+      $('play').textContent='개발 플레이에 적용';
+    }
+    const raw=localStorage.getItem(developerEditor?slot():map.storageKey);
     try{if(raw)draft=map.validate(JSON.parse(raw));say(raw?'저장한 초안을 열었습니다.':'4.5단계 기준 맵을 열었습니다.');}
     catch(error){say('손상된 초안 대신 기준 맵을 열었습니다.');}
     for(const item of entries){
@@ -515,9 +539,21 @@
     };
     Promise.all([map.tilesReady,water.ready,terrainArt.ready]).then(draw);
     refresh();fit();
-    const study=new URLSearchParams(location.search).get('study');
-    if(study==='renewed')openRenewal(false);
-    if(study==='expanded'||study==='compact')openScaleStudy(study,false);
+    const study=params.get('study');
+    if(!developerEditor||!raw){
+      if(study==='renewed')openRenewal(false);
+      if(study==='expanded'||study==='compact')openScaleStudy(study,false);
+      if(developerEditor&&study==='river')map.fetchRiverVillage().then(value=>{
+        draft=value;refresh();fit();say('굽이물 마을 개발 초안을 열었습니다.');
+      }).catch(error=>say(error.message));
+    }
+    if(developerEditor&&parent!==window)window.addEventListener('message',event=>{
+      if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='fishing-dev-tool')return;
+      const section=Number(event.data.tool);
+      const id=['floor','buildings','nature','terrain'][section];
+      if(id)document.getElementById('category-'+id)?.click();
+      if(section===3){$('showHit').checked=true;$('showTraversal').checked=true;draw();}
+    });
   }
   $('catalog').addEventListener('load',init);
   if($('catalog').contentWindow?.FishingAquariumMapCatalog)init();

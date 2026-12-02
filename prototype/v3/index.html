@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#132425" />
   <title>낚시 아쿠아리움 · 연못 마을</title>
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=stage803" />
+  <link rel="stylesheet" href="./styles.css?v=stage82" />
 </head>
 <body>
   <main id="app">
@@ -94,10 +94,14 @@
       </div>
 
       <div id="sceneFade" class="scene-fade"></div>
-      <details id="developerTools" class="developer-tools" hidden>
-        <summary>개발자 도구</summary>
-        <section aria-labelledby="developerWorldHeading">
-          <h2 id="developerWorldHeading">월드 <span>날씨 색감</span></h2>
+      <details id="developerTools" class="developer-tools workbench" hidden>
+        <summary><span>개발자 도구</span><small id="devMapName"></small></summary>
+        <div class="workbench-body">
+          <nav id="devTabs" role="tablist" aria-label="개발 기능" aria-orientation="vertical"></nav>
+          <div id="devWorkbenchContent" class="workbench-content">
+            <div id="devSubtabs" role="tablist" aria-label="세부 기능"></div>
+            <article id="devContent" role="tabpanel"></article>
+            <section id="devWeatherSection" role="tabpanel" hidden aria-label="날씨와 조명">
           <label class="developer-weather-choice">날씨
             <select id="developerWeather">
               <option value="sunny">맑음</option>
@@ -108,11 +112,15 @@
           <label class="developer-weather-preview"><input type="checkbox" id="developerWeatherPreview"> 선택한 날씨 미리보기</label>
           <div class="developer-weather-fields"></div>
           <div class="developer-weather-actions">
+            <button type="button" data-dev="weather" title="선택한 날씨를 개발 시뮬레이션에 적용합니다">게임 날씨 적용</button>
             <button type="button" id="saveDeveloperWeather">프리셋 저장</button>
             <button type="button" id="resetDeveloperWeather">기본값 복원</button>
           </div>
-          <p role="status">마을에서 미리 볼 수 있습니다.</p>
-        </section>
+            </section>
+          </div>
+        </div>
+        <footer><button id="devMove" type="button" title="드래그하거나 방향키로 패널 이동">이동</button>
+          <p role="status"></p><button id="devResize" type="button" title="드래그하거나 방향키로 패널 크기 변경">크기 조절</button></footer>
       </details>
     </section>
     <p class="controls">WASD 이동 · 좌클릭 상호작용/낚시 · ESC 닫기</p>
@@ -130,7 +138,7 @@
   <script src="./modules/codex-ui.js?v=stage76"></script>
   <script src="./modules/room-expansion.js?v=stage80"></script>
   <script src="./modules/room-expansion-ui.js?v=stage80"></script>
-  <script src="./modules/save-system.js?v=stage81c"></script>
+  <script src="./modules/save-system.js?v=stage82"></script>
   <script src="./modules/fishing-session.js?v=stage71"></script>
   <script src="./modules/scene-renderers.js?v=20261130-02"></script>
   <script src="./modules/water-renderer.js?v=stage81b"></script>
@@ -140,6 +148,7 @@
   <script src="./modules/weather-lighting.js?v=stage803"></script>
   <script src="./modules/developer-world.js?v=stage803"></script>
   <script src="./modules/pixel-art.js?v=stage81b"></script>
-  <script src="./game-v31-source.js?v=stage81c1"></script>
+  <script src="./modules/developer-workbench.js?v=stage82"></script>
+  <script src="./game-v31-source.js?v=stage82"></script>
 </body>
 </html>
