@@ -2163,3 +2163,59 @@ test('8.1-A 기존 굽이물 저장을 유지하고 에디터에서 시제품 JS
   await page.locator('#file').setInputFiles({name:'study.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(parsed))});
   await expect(page.locator('#status')).toContainText('JSON');
 });
+
+const RENEWED='/prototype/v3/?map=river-renewed';
+const RENEWED_SAVE='fishingAquarium_river-renewed';
+
+test('8.1-B 3타일 전망대와 시설 8곳을 연결하며 수심과 기존 충돌을 보존한다',async({page})=>{
+  await page.goto(RENEWED);
+  await expect(page.locator('#locationText')).toContainText('리뉴얼');
+  const result=await page.evaluate(async()=>{
+    const map=window.FishingAquariumMap, traversal=window.FishingAquariumTraversal;
+    const {scenes:{village}}=await map.fetchRenewedVillage();
+    const original=(await map.fetchRiverVillage()).scenes.village;
+    const grid=traversal.compile(village,village.objects);
+    const {canStand}=window.FishingAquariumDebug;
+    const queue=[[17,16]], reached=new Set(['17,16']);
+    for(const [x,y] of queue)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const a=x+dx,b=y+dy,k=a+','+b;
+      if(!reached.has(k)&&grid.canStep(x,y,a,b)&&canStand(a*32+16,b*32+16)){
+        reached.add(k);queue.push([a,b]);
+      }
+    }
+    const doors=village.objects.filter(o=>o.room||['building:shop','building:aquarium'].includes(o.id));
+    const untouched=village.objects.filter(o=>o.collision).map(o=>o.id);
+    const depths=scene=>Object.entries(scene.tiles).filter(([,type])=>['near','mid','far'].includes(type));
+    return {theme:village.theme,width:village.width,height:village.height,errors:[...grid.errors],
+      depths:JSON.stringify(depths(village))===JSON.stringify(depths(original)),
+      collision:original.objects.filter(o=>o.collision).every(o=>untouched.includes(o.id)),
+      stairs:village.objects.find(o=>o.id==='custom:lookout-stairs').h,
+      wall:canStand(1520,302),steps:canStand(1616,302),outlook:reached.has('50,5'),
+      doors:doors.filter(o=>reached.has(Math.floor((o.x+o.w/2)/32)+','+Math.floor((o.y+o.h+38)/32))).map(o=>o.id)};
+  });
+  expect(result).toMatchObject({theme:'renewed',width:2048,height:1344,errors:[],depths:true,collision:true,
+    stairs:96,wall:false,steps:true,outlook:true});
+  expect(result.doors).toHaveLength(8);
+});
+
+test('8.1-B 별도 저장 키와 에디터 JSON에 리뉴얼 표현이 유지된다',async({page})=>{
+  await page.addInitScript(({oldKey,newKey})=>{
+    for(const [key,money] of [[oldKey,321],[newKey,654],['fishingAquarium_scale-expanded',123],['fishingAquarium_scale-compact',234]]){
+      if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({version:31,money}));
+    }
+  },{oldKey:RIVER_SAVE,newKey:RENEWED_SAVE});
+  for(const [path,money] of [[RIVER,'321G'],[RENEWED,'654G'],['/prototype/v3/?map=scale-expanded','123G'],['/prototype/v3/?map=scale-compact','234G'],[RENEWED,'654G']]){
+    await page.goto(path);
+    await expect(page.locator('#moneyText')).toHaveText(money);
+  }
+  await page.goto('/editor/?study=renewed');
+  await expect(page.locator('#status')).toContainText('8.1-B');
+  await page.locator('#category-terrain').click();
+  await page.locator('#showTraversal').check();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);
+  const file=await download.path();
+  const data=JSON.parse(require('node:fs').readFileSync(file,'utf8'));
+  expect(data.scenes.village.theme).toBe('renewed');
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#status')).toContainText('JSON');
+});

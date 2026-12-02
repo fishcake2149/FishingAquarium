@@ -3,6 +3,7 @@
   const scenes = window.FishingAquariumScenes;
   const base = new URL('../assets/pixel/', document.currentScript.src);
   const ids = ['player','house-scale-study','tree-scale-study', 'tree', 'pine', 'rock', 'shop', 'aquarium', 'tank', 'small-tank', 'fish', 'shrimp', 'bait', 'ice','bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table','house-small','house-standard','house-large','house-wood','bus-stop','bus','flower','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter','npc-bruno','npc-rohan','npc-yotri','npc-luka'];
+  ids.push(...(window.FishingAquariumMap?.renewedAssets??[]).map(id=>'renewed-'+id));
   const manifest = Object.fromEntries(ids.map(id => [id, new URL(id + '.png', base).href]));
   const loader = scenes.createImageAssetLoader();
   const images = new Map();

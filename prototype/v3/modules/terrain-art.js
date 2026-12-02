@@ -4,20 +4,23 @@
   const traversal=window.FishingAquariumTraversal;
   const root=new URL('../assets/pixel/',document.currentScript.src);
   const images=new Map();
-  const ready=Promise.all([...traversal.boundaries,...traversal.passages,'lookout-stairs'].map(id=>new Promise(resolve=>{
+  const themed=['stone-wall','forest-edge','bridge-wood','bridge-stone'];
+  const themedId=(id,theme)=>theme==='renewed'&&themed.includes(id)?'renewed-'+id:id;
+  const ready=Promise.all([...traversal.boundaries,...traversal.passages,'lookout-stairs',...themed.map(id=>'renewed-'+id)].map(id=>new Promise(resolve=>{
     const img=new Image();
     img.onload=()=>{images.set(id,img);resolve();};
     img.onerror=resolve;
-    img.src=new URL('terrain-'+id+'.png',root);
+    img.src=new URL(id.startsWith('renewed-')?'renewed-terrain-'+id.slice(8)+'.png':'terrain-'+id+'.png',root);
   })));
   const fallback={'lookout-cliff':'#766d65',cliff:'#777160','stone-wall':'#9a9991','forest-edge':'#486c42',
     'bridge-wood':'#a37e54','bridge-stone':'#8b9390','cliff-stairs':'#aa9d82'};
-  function base(ctx,id,x,y){
+  function base(ctx,id,x,y,theme){
     ctx.fillStyle=fallback[id];ctx.fillRect(x,y,32,32);
-    if(images.has(id))ctx.drawImage(images.get(id),x,y,32,32);
+    const image=images.get(themedId(id,theme));
+    if(image)ctx.drawImage(image,x,y,32,32);
   }
 
-  function boundary(ctx,terrain,type,tx,ty,x,y){
+  function boundary(ctx,terrain,type,tx,ty,x,y,theme){
     if(type==='lookout-cliff'&&images.has(type)){
       const before=terrain[tx+','+(ty-1)]===type,after=terrain[tx+','+(ty+1)]===type;
       const atlas=images.get(type),column=tx%4*16;
@@ -28,7 +31,7 @@
       }
       return;
     }
-    base(ctx,type,x,y);
+    base(ctx,type,x,y,theme);
     const same=(dx,dy)=>terrain[(tx+dx)+','+(ty+dy)]===type;
     ctx.fillStyle='#192b2870';
     if(!same(0,1))ctx.fillRect(x,y+28,32,4);
@@ -45,15 +48,17 @@
     }
   }
 
-  function deck(ctx,id,lane,lanes,section,sections){
-    const image=images.get(id);
-    if(lanes===1||!image){base(ctx,id,-16,-16);return;}
+  function deck(ctx,id,lane,lanes,section,sections,theme){
+    const image=images.get(themedId(id,theme));
+    if(lanes===1||!image){base(ctx,id,-16,-16,theme);return;}
     const stairs=id==='cliff-stairs';
     const side=lane===0?0:7,sideEnd=lane===lanes-1?32:25;
     const face=section===0?0:3,faceEnd=section===sections-1?32:29;
-    const transverse=sideEnd-side,longitudinal=faceEnd-face;
-    if(stairs)ctx.drawImage(image,side,face,transverse,longitudinal,-16,-16,32,32);
-    else ctx.drawImage(image,face,side,longitudinal,transverse,-16,-16,32,32);
+    const scale=image.naturalWidth/32;
+    const start=value=>Math.round(value*scale);
+    const extent=(startAt,endAt)=>start(endAt)-start(startAt);
+    if(stairs)ctx.drawImage(image,start(side),start(face),extent(side,sideEnd),extent(face,faceEnd),-16,-16,32,32);
+    else ctx.drawImage(image,start(face),start(side),extent(face,faceEnd),extent(side,sideEnd),-16,-16,32,32);
   }
 
   function draw(ctx,scene,objects,grid,x=0,y=0,transformed=false,debug=false){
@@ -71,7 +76,7 @@
     const lastY=Math.min(Math.ceil(scene.height/32),Math.ceil((top+height)/32));
     for(let ty=firstY;ty<lastY;ty++)for(let tx=firstX;tx<lastX;tx++){
       const type=terrain[tx+','+ty],px=tx*32-x,py=ty*32-y;
-      if(type)boundary(ctx,terrain,type,tx,ty,px,py);
+      if(type)boundary(ctx,terrain,type,tx,ty,px,py,scene.theme);
     }
     for(const o of drawPassages){
       const invalid=grid.errors.has(o.id);
@@ -91,7 +96,7 @@
         if(study){
           const column=lanes===1?1:lane===0?0:lane===lanes-1?2:1;
           ctx.drawImage(study,column*16,0,16,16,-16,-16,32,32);
-        }else deck(ctx,o.asset,lane,lanes,section,sections);
+        }else deck(ctx,o.asset,lane,lanes,section,sections,scene.theme);
         ctx.restore();
       }
       ctx.restore();
