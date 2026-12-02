@@ -2100,3 +2100,66 @@ test('8.0.3 야간 비 색감은 약하게 적용되고 성능 비교 스위치�
   expect(await worldCanvasFilter(page)).toBe('none');
   await expect.poll(()=>page.evaluate(()=>window.rainStrokes)).toBeGreaterThan(0);
 });
+
+for(const [layout,door,bank] of [['expanded',192,336],['compact',218,304]]){
+  test(`8.1-A ${layout} 주택 출입, 수관과 줄기, 전망대 계단의 실제 이동`,async({page})=>{
+    await page.addInitScript(({layout,door})=>localStorage.setItem('fishingAquarium_scale-'+layout,JSON.stringify({
+      version:31,absoluteMinutes:600,weather:'sunny',player:{x:door,y:590,dir:'up'}
+    })),{layout,door});
+    await page.goto('/prototype/v3/?map=scale-'+layout);
+    const scene=()=>page.evaluate(()=>window.FishingAquariumDebug?.viewport().scene);
+    await expect.poll(scene).toBe('village');
+    const stand=(x,y)=>page.evaluate(([x,y])=>window.FishingAquariumDebug.canStand(x,y),[x,y]);
+    expect(await stand(door,520)).toBe(false);
+    expect(await stand(door,571)).toBe(true);
+    expect(await stand(142,285)).toBe(false);
+    expect(await stand(142,240)).toBe(true);
+    expect(await stand(1520,272)).toBe(false);
+    expect(await stand(1616,272)).toBe(true);
+    await clickWorld(page,door,531);
+    await expect.poll(scene).toBe('home');
+    await clickWorld(page,160,284);
+    await expect.poll(scene).toBe('village');
+
+    const context=page.context();
+    await page.close();
+    const lookout=await context.newPage();
+    await lookout.addInitScript(({bank,layout})=>localStorage.setItem('fishingAquarium_scale-'+layout,JSON.stringify({
+      version:31,absoluteMinutes:600,weather:'sunny',player:{x:1616,y:bank,dir:'up'}
+    })),{bank,layout});
+    await lookout.goto('/prototype/v3/?map=scale-'+layout);
+    const position=()=>lookout.evaluate(()=>window.FishingAquariumDebug?.player());
+    await expect.poll(async()=>(await position())?.y).toBe(bank);
+    await lookout.keyboard.down('KeyW');
+    await expect.poll(async()=>(await position()).y).toBeLessThan(205);
+    await lookout.keyboard.up('KeyW');
+    await lookout.keyboard.down('KeyS');
+    await expect.poll(async()=>(await position()).y).toBeGreaterThan(bank-5);
+    await lookout.keyboard.up('KeyS');
+    const npc=()=>lookout.evaluate(()=>window.FishingAquariumDebug.npcPosition('yotri'));
+    await expect.poll(async()=>(await npc()).y,{timeout:10000}).toBeLessThan(215);
+    expect((await npc()).x).toBeGreaterThan(1568);
+  });
+}
+
+test('8.1-A 기존 굽이물 저장을 유지하고 에디터에서 시제품 JSON을 내보낸다',async({page})=>{
+  await page.addInitScript(key=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+      version:31,absoluteMinutes:600,money:321,weather:'sunny',player:{x:560,y:528,dir:'down'}
+    }));
+  },RIVER_SAVE);
+  await page.goto(RIVER);
+  await expect(page.locator('#moneyText')).toHaveText('321G');
+  await page.goto('/prototype/v3/?map=scale-compact');
+  await expect(page.locator('#locationText')).toContainText('압축 배치');
+  await page.goto(RIVER);
+  await expect(page.locator('#moneyText')).toHaveText('321G');
+  await page.goto('/editor/?study=expanded');
+  await expect(page.locator('#status')).toContainText('8.1-A 공간 확장');
+  const file=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]).then(([download])=>download.path());
+  const parsed=JSON.parse(require('node:fs').readFileSync(file,'utf8'));
+  expect(parsed.scenes.village.terrain['47,9']).toBe('lookout-cliff');
+  expect(parsed.scenes.village.objects.find(o=>o.id==='custom:luka')).toMatchObject({asset:'house-scale-study',w:160,h:140});
+  await page.locator('#file').setInputFiles({name:'study.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(parsed))});
+  await expect(page.locator('#status')).toContainText('JSON');
+});

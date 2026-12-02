@@ -6,7 +6,9 @@
   'use strict';
   // Insets, measured against the full PNG including transparent margins.
   const profiles={
-    tree:[.39,.82,.23,.15],pine:[.40,.81,.20,.16],
+    tree:[.39,.82,.23,.15],
+    'tree-scale-study':[.42,.85,.16,.125],
+    'house-scale-study':[.0875,.50,.825,.4143],pine:[.40,.81,.20,.16],
     bench:[.08,.63,.84,.27],fence:[.085,.52,.83,.17],
     rock:[.12,.49,.76,.45],signpost:[.33,.80,.24,.20],
     lamp:[.38,.79,.24,.20],planter:[.07,.57,.86,.41],
@@ -14,7 +16,7 @@
     tank:[.03,.62,.94,.36],'small-tank':[.04,.52,.92,.45],
     bus:[.04,.50,.92,.45],'bus-stop':[.09,.61,.79,.32]
   };
-  const foundations=new Set(['shop','aquarium','house-small','house-large','house-standard','house-wood']);
+  const foundations=new Set(['shop','aquarium','house-small','house-large','house-standard','house-wood','house-scale-study']);
   const solid=new Set(['wall','bed','desk','chair','table','shelf','kitchen','cabinet']);
   function footprint(asset,w,h,rotation=0){
     if(asset==='fence'&&rotation===90)return rotateFence({w:h,h:w,collision:footprint(asset,h,w)}).collision;

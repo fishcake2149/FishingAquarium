@@ -2,13 +2,13 @@
   'use strict';
 
   const size=32;
-  const boundaries=Object.freeze(['cliff','stone-wall','forest-edge']);
+  const boundaries=Object.freeze(['cliff','lookout-cliff','stone-wall','forest-edge']);
   const passages=Object.freeze(['bridge-wood','bridge-stone','cliff-stairs']);
   const key=(x,y)=>x+','+y;
   const water=type=>['near','mid','far'].includes(type);
   const boundary=type=>boundaries.includes(type);
   const passage=type=>passages.includes(type);
-  const substrate=(asset,type)=>asset==='cliff-stairs'?type==='cliff':water(type);
+  const substrate=(asset,type)=>asset==='cliff-stairs'?(type==='cliff'||type==='lookout-cliff'):water(type);
   const cellCenter=(x,y)=>({x:x*size+size/2,y:y*size+size/2});
   const axes=direction=>direction==='vertical'?[0,1]:[1,0];
 

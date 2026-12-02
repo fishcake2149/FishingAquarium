@@ -4,13 +4,13 @@
   const traversal=window.FishingAquariumTraversal;
   const root=new URL('../assets/pixel/',document.currentScript.src);
   const images=new Map();
-  const ready=Promise.all([...traversal.boundaries,...traversal.passages].map(id=>new Promise(resolve=>{
+  const ready=Promise.all([...traversal.boundaries,...traversal.passages,'lookout-stairs'].map(id=>new Promise(resolve=>{
     const img=new Image();
     img.onload=()=>{images.set(id,img);resolve();};
     img.onerror=resolve;
     img.src=new URL('terrain-'+id+'.png',root);
   })));
-  const fallback={cliff:'#777160','stone-wall':'#9a9991','forest-edge':'#486c42',
+  const fallback={'lookout-cliff':'#766d65',cliff:'#777160','stone-wall':'#9a9991','forest-edge':'#486c42',
     'bridge-wood':'#a37e54','bridge-stone':'#8b9390','cliff-stairs':'#aa9d82'};
   function base(ctx,id,x,y){
     ctx.fillStyle=fallback[id];ctx.fillRect(x,y,32,32);
@@ -18,6 +18,16 @@
   }
 
   function boundary(ctx,terrain,type,tx,ty,x,y){
+    if(type==='lookout-cliff'&&images.has(type)){
+      const before=terrain[tx+','+(ty-1)]===type,after=terrain[tx+','+(ty+1)]===type;
+      const atlas=images.get(type),column=tx%4*16;
+      if(before||after)ctx.drawImage(atlas,column,!before?0:after?16:32,16,16,x,y,32,32);
+      else{
+        ctx.drawImage(atlas,column,0,16,8,x,y,32,16);
+        ctx.drawImage(atlas,column,40,16,8,x,y+16,32,16);
+      }
+      return;
+    }
     base(ctx,type,x,y);
     const same=(dx,dy)=>terrain[(tx+dx)+','+(ty+dy)]===type;
     ctx.fillStyle='#192b2870';
@@ -77,7 +87,12 @@
         if(vertical&&o.asset!=='cliff-stairs')lane=lanes-1-lane;
         let section=vertical?ty-o.y/32:tx-o.x/32;
         if(!vertical&&o.asset==='cliff-stairs')section=sections-1-section;
-        deck(ctx,o.asset,lane,lanes,section,sections);ctx.restore();
+        const study=o.asset==='cliff-stairs'&&terrain[tx+','+ty]==='lookout-cliff'&&images.get('lookout-stairs');
+        if(study){
+          const column=lanes===1?1:lane===0?0:lane===lanes-1?2:1;
+          ctx.drawImage(study,column*16,0,16,16,-16,-16,32,32);
+        }else deck(ctx,o.asset,lane,lanes,section,sections);
+        ctx.restore();
       }
       ctx.restore();
       if(invalid&&transformed){
