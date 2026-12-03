@@ -147,11 +147,13 @@ const ROOM_GEOMETRY=ROOMS.createGeometry(CONFIG.aquariumCols,CONFIG.aquariumRows
 const roomView=()=>ROOM_GEOMETRY.view(state.aquarium.rooms);
 const RULES=window.FishingAquariumRules;
 const ART=window.FishingAquariumArt;
-function drawExhibitFish(id,x,y,color,direction){
+function drawExhibitFish(id,x,y,color,direction,scale=1){
   const sprite=id==='shrimp'?'shrimp':'fish';
-  ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(-direction,1);
-  const drawn=ART.draw(ctx,sprite,-14,-7,28,14);ctx.restore();
-  if(!drawn)drawTinyFish(x,y,color,direction);
+  ctx.save();ctx.translate(Math.round(x),Math.round(y));ctx.scale(-direction*scale,scale);
+  const drawn=ART.draw(ctx,sprite,-14,-7,28,14);
+  if(!drawn&&scale!==1)drawTinyFish(0,0,color,-1);
+  ctx.restore();
+  if(!drawn&&scale===1)drawTinyFish(x,y,color,direction);
 }
 const FISHING=window.FishingAquariumFishing;
 const fishingDebug=new URLSearchParams(location.search).get('debugFishing')==='1';
@@ -1387,14 +1389,22 @@ function drawFurniture(item,box=placedRect(item),count=true){
     if(!ART.draw(ctx,asset,0,0,bounds.h,bounds.w))ART.draw(ctx,d.asset,0,0,bounds.h,bounds.w);
     ctx.restore();
   }else if(!ART.draw(ctx,asset,at.x,at.y,bounds.w,bounds.h))ART.draw(ctx,d.asset,at.x,at.y,bounds.w,bounds.h);
-  if(!d.capacity)return;
+  if(!d.capacity||!Object.keys(item.fish||{}).length)return;
+  const glass={x:at.x+bounds.w*3/32,y:at.y+bounds.h*6/24,
+    w:bounds.w*26/32,h:bounds.h*11/24};
+  const scale=Math.min(.5,glass.w/60);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(glass.x,glass.y,glass.w,glass.h);
+  ctx.clip();
   let i=0;
-  for(const [id,quantity] of Object.entries(item.fish||{})){
-    for(let j=0;j<quantity;j++,i++){
-      drawExhibitFish(id,at.x+8+(i*13)%Math.max(8,bounds.w-16),
-        at.y+bounds.h*.39+(i%2)*4,SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1);
+  for(const [id,quantity] of Object.entries(item.fish)){
+    for(let j=0;j<quantity&&i<d.capacity;j++,i++){
+      drawExhibitFish(id,glass.x+glass.w*(i%2?3:1)/4,
+        glass.y+glass.h*(i<2?1:3)/4,SPECIES[id].rarity==='고급'?'#e5c266':'#d8e2c2',i%2?1:-1,scale);
     }
   }
+  ctx.restore();
 }
 function drawShop(){ctx.fillStyle='#6b5139';ctx.fillRect(0,0,VIEW.w,VIEW.h);const W=CONFIG.shopCols*TILE,H=CONFIG.shopRows*TILE;MAP.drawFloor(ctx,'wood',{x:2*TILE,y:2*TILE,w:W-4*TILE,h:H-4*TILE},camera.x,camera.y);MAP.drawTiles(ctx,editedMap?.scenes.shop,camera.x,camera.y);drawEditorObjects(true);const c=w2s(shopCounter.x,shopCounter.y);ctx.fillStyle='#6c472d';ctx.fillRect(c.x,c.y,shopCounter.w,shopCounter.h);ctx.fillStyle='#a77746';ctx.fillRect(c.x,c.y,shopCounter.w,12);pixelText('마르코의 계산대',c.x+shopCounter.w/2,c.y-10,10,'#ffe4a2','center');for(const sh of shopShelves){const s=w2s(sh.x,sh.y);ctx.fillStyle='#6f4a31';ctx.fillRect(s.x,s.y,sh.w,sh.h);ctx.fillStyle='#b3814d';for(let y=10;y<sh.h-8;y+=28){ctx.fillRect(s.x+5,s.y+y,sh.w-10,5);for(let x=10;x<sh.w-12;x+=21){ctx.fillStyle=((x+y)/7)%2?'#d2b35e':'#6f9b5c';ctx.fillRect(s.x+x,s.y+y-12,9,10)}}}const e=w2s(shopExit.x,shopExit.y);ctx.fillStyle='#65432b';ctx.fillRect(e.x,e.y,shopExit.w,shopExit.h);pixelText('마을로 나가기',e.x+shopExit.w/2,e.y+shopExit.h/2+4,9,'#ffe9ad','center');ctx.fillStyle='#b76558';ctx.fillRect(w2s(14*TILE,11*TILE).x,w2s(14*TILE,11*TILE).y,6*TILE,2*TILE);pixelText('미끼 · 낚시용품',w2s(17*TILE,12*TILE).x,w2s(17*TILE,12*TILE).y,10,'#fff0bd','center');drawEditorObjects(false);drawEntities()}
 
