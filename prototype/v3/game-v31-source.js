@@ -722,6 +722,10 @@ function nearbyBusStop(){
   if(state.scene!=='village')return null;
   return customObjects.village.find(o=>o.asset==='bus-stop'&&dist(state.player.x,state.player.y,o.x+o.w/2,o.y+o.h)<CONFIG.interactDistance);
 }
+function furnitureEntranceNearby(building){
+  const doorX=building.x+building.w/2,doorY=building.y+building.h;
+  return state.player.y>=doorY-8&&dist(state.player.x,state.player.y,doorX,doorY)<66;
+}
 function targetAtPointer(){
   if(state.scene==='home'){
     const exit=homeExit(),counter=isFurnitureShop()?furnitureCounter():null;
@@ -730,7 +734,9 @@ function targetAtPointer(){
       rectContains(counter,state.player.x,state.player.y,86))return {id:'furnitureService'};
     return null;
   }
-  return customObjects.village.find(o=>state.scene==='village'&&o.room&&rectContains(o,input.wx,input.wy,12)&&dist(state.player.x,state.player.y,o.x+o.w/2,o.y+o.h)<CONFIG.interactDistance)||nearestVillageNpc(input.wx,input.wy)||busStopAtPointer()||buildingAt(input.wx,input.wy)||shopObjectAt(input.wx,input.wy)||aquariumObjectAt(input.wx,input.wy)}
+  return customObjects.village.find(o=>state.scene==='village'&&o.room&&rectContains(o,input.wx,input.wy,12)&&
+    (o.asset==='furniture-shop'?furnitureEntranceNearby(o):
+      dist(state.player.x,state.player.y,o.x+o.w/2,o.y+o.h)<CONFIG.interactDistance))||nearestVillageNpc(input.wx,input.wy)||busStopAtPointer()||buildingAt(input.wx,input.wy)||shopObjectAt(input.wx,input.wy)||aquariumObjectAt(input.wx,input.wy)}
 function busStopAtPointer(){
   const stop=nearbyBusStop();
   return stop&&rectContains(stop,input.wx,input.wy,8)?{id:'busStop'}:null;
@@ -1102,7 +1108,9 @@ function refreshHud(force=false){
   text(dom.iceBombCount,`×${itemCount('iceBomb')}`);
   updateInteractionHint();
 }
-function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text=isFurnitureShop()?'주문대를 선택해 가구 구매 · 출입구로 나가기':'좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){const markup=`<b>●</b> ${text}`;if(dom.interactionHint.innerHTML!==markup)dom.interactionHint.innerHTML=markup;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
+function updateInteractionHint(){if(ui.modal||fishing||buildState.active||cast.mode!=='idle'){dom.interactionHint.classList.add('hidden');return}let text='';if(state.scene==='home')text=isFurnitureShop()?'주문대를 선택해 가구 구매 · 출입구로 나가기':'좌클릭 · 출입구로 나가기';else if(state.scene==='village'){let best=null,bd=76;for(const n of npcs){const d=dist(state.player.x,state.player.y,n.x,n.y);if(d<bd){best=n;bd=d}}const woodworks=customObjects.village.find(o=>o.asset==='furniture-shop'&&furnitureEntranceNearby(o));
+  if(woodworks)text='출입문 선택 · 원목 가구점';
+  else if(best)text=`좌클릭 · ${best.name}와 대화`;else{for(const b of buildings){const r=tileRect(b),qx=clamp(state.player.x,r.x,r.x+r.w),qy=clamp(state.player.y,r.y,r.y+r.h);if(dist(state.player.x,state.player.y,qx,qy)<78){text=`좌클릭 · ${b.label}`;break}}if(!text&&nearbyBusStop())text='좌클릭 · 버스정류장 확인';if(!text&&canStartCast())text='좌클릭 홀드 · 캐스팅'}}else if(state.scene==='shop'){if(rectContains(shopServiceZone,state.player.x,state.player.y,22))text='좌클릭 · 계산대에서 상점 이용';else if(rectContains(shopExit,state.player.x,state.player.y,90))text='좌클릭 · 상점 밖으로'}else{if(dist(state.player.x,state.player.y,aquariumTank.x,aquariumTank.y)<190)text='수조 가까이에서 좌클릭'}if(text){const markup=`<b>●</b> ${text}`;if(dom.interactionHint.innerHTML!==markup)dom.interactionHint.innerHTML=markup;dom.interactionHint.classList.remove('hidden')}else dom.interactionHint.classList.add('hidden')}
 
 // --- Rendering ---------------------------------------------------------------
 function lighting(){const h=gameHour();let dark=0,tint=null,shadowLen=7;if(h>=7&&h<16){shadowLen=8}else if(h>=16&&h<20){const t=(h-16)/4;dark=.03+t*.18;tint=`rgba(224,126,70,${.04+t*.12})`;shadowLen=8+18*t}else if(h>=4&&h<7){const t=(h-4)/3;dark=.32*(1-t);tint=`rgba(88,108,151,${.13*(1-t)})`;shadowLen=25-17*t}else{dark=.47;tint='rgba(32,52,96,.22)';shadowLen=5}return{dark:clamp(dark,0,.62),tint,shadowLen}}

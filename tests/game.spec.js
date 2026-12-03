@@ -2612,6 +2612,7 @@ test('8.3 마을 가구점 출입, 골드 부족, 구매 1회 차감과 새로�
     return false;
   });
   expect(connected).toBe(true);
+  await expect(page.locator('#interactionHint')).toContainText('원목 가구점');
   await page.screenshot({ path: info.outputPath('woodworks-exterior.png') });
   await clickWorld(page, 592, 207);
   await expect(page.locator('#locationText')).toContainText('원목 가구점');
