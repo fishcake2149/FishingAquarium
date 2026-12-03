@@ -4,6 +4,7 @@ const SAVE_KEY = 'fishingAquarium_v31';
 const VILLAGE6='/prototype/v3/?map=village6';
 
 async function clickWorld(page,x,y){
+  await expect(page.locator('#sceneFade')).not.toHaveClass(/active/);
   const canvas=page.locator('#worldCanvas');
   const point=await canvas.evaluate((el,{x,y})=>{
     const c=window.FishingAquariumDebug.camera(),r=el.getBoundingClientRect();
@@ -147,8 +148,8 @@ test('빈 마을을 만들고 타일과 개별 주택 내부를 저장한다',as
 test('새 마을의 주택에 들어갔다가 원래 문 앞으로 돌아온다',async({page})=>{
   await seedFreeMap(page,{spawn:{x:240,y:452},house:true});
   await page.goto('/prototype/v3/?map=draft&start=village');
-  const canvas=page.locator('#worldCanvas');
-  await canvas.click({position:{x:240,y:330}});
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  await clickWorld(page,240,330);
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('home');
   await clickWorld(page,256,286);
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');

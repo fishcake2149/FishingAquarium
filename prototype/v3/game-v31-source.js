@@ -887,7 +887,7 @@ function nearestVillageNpc(x,y){if(state.scene!=='village')return null;let best=
 function atVillageDoor(bounds, x, y){
   const doorX=bounds.x+bounds.w/2,doorY=bounds.y+bounds.h;
   return state.player.y>=doorY-22&&dist(state.player.x,state.player.y,doorX,doorY)<CONFIG.interactDistance&&
-    Math.abs(x-doorX)<=Math.max(24,Math.min(68,bounds.w*.28))&&y>=bounds.y+bounds.h*.54&&y<=doorY+14;
+    rectContains(bounds,x,y,12);
 }
 function buildingAt(x,y){
   if(state.scene!=='village')return null;
