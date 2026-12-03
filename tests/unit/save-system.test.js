@@ -137,3 +137,18 @@ test('구형 아쿠아리움은 기존 방을 부여하고 음수 방 위치를 
   assert.equal(expanded.equipment.rod,'wide');
   assert.equal(expanded.money,511);
 });
+
+test('관광객 정산 경계와 완료 집계를 복원하되 구형 정산에 새 보정을 추가하지 않는다', () => {
+  const { system } = harness();
+  const initial = defaults();
+  initial.aquarium.todayTicketRevenue = 20;
+  initial.aquarium.visitStats = { count: 1, sum: 120, tickets: 50, comment: '다음에 또 올게요!' };
+  initial.settlementIndex = 4;
+  initial.lastSettlement = { day: 4, revenue: 22, net: 22, avgSatisfaction: 90 };
+  assert.equal(system.save(initial).ok, true);
+  const loaded = system.load().state;
+  assert.equal(loaded.settlementIndex, 4);
+  assert.deepEqual(loaded.aquarium.visitStats, { count: 1, sum: 100, tickets: 20, comment: '다음에 또 올게요!' });
+  assert.equal(loaded.lastSettlement.net, 22);
+  assert.equal(loaded.lastSettlement.rate, undefined);
+});

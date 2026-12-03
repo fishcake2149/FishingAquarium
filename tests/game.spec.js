@@ -2760,3 +2760,115 @@ test('8.3 저장 거절 시 가구와 골드를 변경하지 않고 개발자 �
   expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)), DEV82_SAVE)).buildInventory.bench).toBe(1);
   expect(await furnitureSave(page)).toEqual(normal);
 });
+
+test('8.4 관광객이 메인 수조를 지나 실제 통로로 동쪽 전시실을 관람한다', async ({page}, info)=>{
+  test.setTimeout(60000);
+  await page.addInitScript(key=>{
+    Math.random=()=>0;
+    if(localStorage.getItem(key))return;
+    localStorage.setItem(key,JSON.stringify({
+      version:31,scene:'aquarium',absoluteMinutes:660,player:{x:310,y:314,dir:'up'},
+      story:{firstTankRepaired:true,stage:3},
+      aquarium:{layoutSize:[24,16],rooms:[{x:0,y:0},{x:1,y:0}],displayed:{carp:2}},
+      placed:[{uid:'east-exhibit',type:'smallTank',tx:28,ty:9,rot:0,fish:{shrimp:2}}]
+    }));
+  },DEV82_SAVE);
+  const panel=await openWorkbench(page);
+  await devTab(panel,'아쿠아리움');await devTab(panel,'관광객');
+  const readout=panel.locator('#devReadout');
+  await panel.getByRole('button',{name:'경로 표시 / 숨기기'}).click();
+  await panel.getByRole('button',{name:'관광객 생성'}).click();
+  await expect(readout).toContainText('수조: main',{timeout:12000});
+  await page.screenshot({path:info.outputPath('main-view.png')});
+  await panel.getByRole('button',{name:'최근 관광객 따라보기'}).click();
+  await expect(readout).toContainText('목표: east-exhibit',{timeout:12000});
+  await page.screenshot({path:info.outputPath('toward-east.png')});
+  await expect(readout).toContainText('방: 1,0',{timeout:20000});
+  await expect(readout).toContainText('수조: main, east-exhibit',{timeout:22000});
+  await page.screenshot({path:info.outputPath('east-view.png')});
+  await expect(readout).toContainText('leaving',{timeout:10000});
+  await page.locator('[data-panel="aquarium"]').click();
+  await expect(page.locator('#modalContent')).toContainText('관람 완료 1명');
+  await page.screenshot({path:info.outputPath('satisfaction.png')});
+});
+
+test('8.4 04:00 만족도 보정은 완료분에만 적용하고 실패 시 재시도를 허용한다', async ({page},info)=>{
+  await page.addInitScript(key=>{
+    if(localStorage.getItem(key))return;
+    localStorage.setItem(key,JSON.stringify({version:31,absoluteMinutes:1650,money:100,
+      aquarium:{todayVisitors:6,todayTicketRevenue:30,layoutSize:[24,16],visitStats:{count:2,sum:180,tickets:10}}}));
+  },DEV82_SAVE);
+  const panel=await openWorkbench(page);
+  await devTab(panel,'아쿠아리움');await devTab(panel,'운영');
+  const button=panel.getByRole('button',{name:'04:00 정산 실행'});
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name===key&&window.rejectSettlement)throw new DOMException('quota','QuotaExceededError');
+      return write.call(this,name,value);
+    };
+    window.rejectSettlement=true;
+  },DEV82_SAVE);
+  await button.click();
+  await expect(page.locator('#moneyText')).toHaveText('100G');
+  await expect(panel.getByRole('status')).toContainText('저장하지 못했습니다');
+  await page.evaluate(()=>{window.rejectSettlement=false;});
+  await page.waitForTimeout(1550);
+  await button.click();
+  await expect(page.locator('#moneyText')).toHaveText('132G');
+  await expect(page.locator('#modalContent')).toContainText('완료 2명');
+  await page.screenshot({path:info.outputPath('settlement.png')});
+  await page.reload();
+  await expect(page.locator('#moneyText')).toHaveText('132G');
+  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),DEV82_SAVE);
+  expect(saved).toMatchObject({settlementIndex:1,lastSettlement:{net:32,completed:2,rate:120},aquarium:{visitStats:{count:0}}});
+});
+
+for(const [name,x,y,tx,ty] of [
+  ['서쪽',-1,0,-14,8],['북쪽',0,-1,11,-8],['남쪽',0,1,11,24]
+]){
+  test(`8.4 관광객이 ${name} 전시실의 실제 수조에 도착한다`, async ({page})=>{
+    test.setTimeout(40000);
+    await page.addInitScript(({key,x,y,tx,ty})=>{
+      Math.random=()=>.52;
+      localStorage.setItem(key,JSON.stringify({version:31,scene:'aquarium',absoluteMinutes:660,
+        player:{x:299,y:354,dir:'up'},story:{firstTankRepaired:true,stage:3},
+        aquarium:{layoutSize:[24,16],rooms:[{x:0,y:0},{x,y}]},
+        placed:[{uid:'outer-tank',type:'smallTank',tx,ty,rot:0,fish:{shrimp:2}}]}));
+    },{key:DEV82_SAVE,x,y,tx,ty});
+    const panel=await openWorkbench(page);
+    await devTab(panel,'아쿠아리움');await devTab(panel,'관광객');
+    await panel.getByRole('button',{name:'관광객 생성'}).click();
+    await expect(panel.locator('#devReadout')).toContainText(`방: ${x},${y} · 수조: outer-tank`,{timeout:31000});
+  });
+}
+
+test('8.4 일반 모바일 플레이에서 관광객을 터치해 대화한다', async ({browser},info)=>{
+  const ctx=await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:760,height:480}});
+  try{
+    const page=await ctx.newPage();
+    await page.addInitScript(key=>{
+      Math.random=()=>0;
+      localStorage.setItem(key,JSON.stringify({version:31,scene:'aquarium',absoluteMinutes:660,
+        player:{x:170,y:401,dir:'up'},story:{firstTankRepaired:true,stage:3},
+        aquarium:{layoutSize:[24,16],isOpen:true,displayed:{carp:3}}}));
+      const original=CanvasRenderingContext2D.prototype.fillRect;
+      CanvasRenderingContext2D.prototype.fillRect=function(...args){
+        if(this.canvas.id==='worldCanvas'&&this.fillStyle==='#d98b70'){
+          const transform=this.getTransform(), bounds=this.canvas.getBoundingClientRect();
+          window.touchVisitor={x:bounds.x+transform.e*bounds.width/this.canvas.width,
+            y:bounds.y+transform.f*bounds.height/this.canvas.height};
+        }
+        return original.apply(this,args);
+      };
+    },RENEWED_SAVE);
+    await page.goto(RENEWED+'&developer=1');
+    await page.waitForFunction(()=>window.touchVisitor);
+    const point=await page.evaluate(()=>window.touchVisitor);
+    await page.touchscreen.tap(point.x,point.y);
+    await expect(page.locator('.dialogue-name')).toHaveText('생물 애호가');
+    await expect(page.locator('.dialogue-text')).not.toContainText('민물새우');
+    await expect(page.locator('#developerTools')).toBeHidden();
+    await page.screenshot({path:info.outputPath('mobile-dialogue.png')});
+  }finally{await ctx.close();}
+});

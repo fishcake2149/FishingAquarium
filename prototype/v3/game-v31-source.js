@@ -2,6 +2,7 @@
 'use strict';
 
 const {TILE,CONFIG:BASE_CONFIG,BAR_ACCEL,WEATHER,DEPTH,SPECIES,ITEMS,RODS,BOBBERS,BUILD_DEFS}=window.FishingAquariumData;
+const VISITORS=window.FishingAquariumVisitors;
 const FURNITURE=window.FishingAquariumFurniture;
 const MAP=window.FishingAquariumMap;
 const WATER=window.FishingAquariumWater;
@@ -587,7 +588,7 @@ const reputation=()=>RULES.reputation(state.aquarium.displayed,state.placed);
 const chooseWeather=()=>RULES.chooseWeather();
 const recommendedTicket=()=>RULES.recommendedTicket(reputation());
 const acceptance=()=>RULES.acceptance(state.aquarium.ticketPrice,reputation());
-function runSettlement(){const a=state.aquarium,vis=a.todayVisitors,rev=a.todayTicketRevenue,avg=vis?Math.round(a.todaySatisfactionSum/vis):0;state.money+=rev;state.pendingRevenue=Math.max(0,state.pendingRevenue-rev);state.lastSettlement={day:Math.max(1,state.day-1),visitors:vis,ticketPrice:a.ticketPrice,revenue:rev,expenses:0,net:rev,avgSatisfaction:avg};a.todayVisitors=0;a.todayTicketRevenue=0;a.todaySatisfactionSum=0;if(vis||rev)openSettlement(state.lastSettlement)}
+let settlementRetry=0;
 function setClockCoordinates(newAbs){
   state.absoluteMinutes=newAbs;
   state.day=Math.floor(newAbs/1440)+1;
@@ -595,64 +596,208 @@ function setClockCoordinates(newAbs){
 }
 function setAbsoluteMinutes(newAbs){
   const oldIndex=Math.floor((state.absoluteMinutes-240)/1440),newIndex=Math.floor((newAbs-240)/1440);
-  setClockCoordinates(newAbs);
-  if(newIndex<=oldIndex||developerMode&&newIndex<=(state.developerSettlementIndex??-1))return;
-  if(developerMode)state.developerSettlementIndex=newIndex;
-  runSettlement();state.weather=chooseWeather();
+  if(newIndex<=oldIndex||newIndex<=Math.max(state.settlementIndex??-1,state.developerSettlementIndex??-1)){
+    setClockCoordinates(newAbs);return true;
+  }
+  if(performance.now()<settlementRetry)return false;
+  const a=state.aquarium,base=a.todayTicketRevenue,vis=a.todayVisitors;
+  const {average,rate,net}=VISITORS.revenue(base,a.visitStats);
+  const day=Math.floor(newAbs/1440)+1;
+  const result={day:Math.max(1,day-1),visitors:vis,ticketPrice:a.ticketPrice,revenue:base,
+    expenses:0,net,avgSatisfaction:average??(vis?Math.round(a.todaySatisfactionSum/vis):0),
+    completed:a.visitStats?.count||0,rate};
+  const next={...state,absoluteMinutes:newAbs,day,minute:newAbs%1440,weather:chooseWeather(),
+    settlementIndex:newIndex,...(developerMode?{developerSettlementIndex:newIndex}:{}),
+    money:state.money+net,pendingRevenue:Math.max(0,state.pendingRevenue-base),lastSettlement:result,
+    aquarium:{...a,todayVisitors:0,todayTicketRevenue:0,todaySatisfactionSum:0,visitStats:VISITORS.empty()}};
+  const snapshot=state.scene==='home'?{...next,scene:'village',player:homeReturn}:next;
+  if(mapMode!=='catalog'&&!SAVE_SYSTEM.save(snapshot).ok){settlementRetry=performance.now()+1500;return false;}
+  state=next;
+  if(vis||base)openSettlement(result);
   showToast(`새로운 아침 · ${currentWeather().icon} ${currentWeather().name}`);
+  return true;
 }
 
 const advanceTime=realSec=>setAbsoluteMinutes(state.absoluteMinutes+realSec*CONFIG.gameMinutesPerRealSecond);
 function skipToHour(hour){const cur=state.absoluteMinutes;let target=Math.floor(cur/1440)*1440+hour*60;if(target<=cur)target+=1440;setAbsoluteMinutes(target);saveGame()}
 const aquariumOpenHours=()=>state.minute>=420&&state.minute<1140;
 const visualVisitors=[];
-function routeVisitor(visitor){
-  const room=ROOMS.ORIGIN;
-  const {bounds,open}=aquariumPathMap(room);
-  const start=tilePoint(visitor.x,visitor.y),wanted=tilePoint(visitor.tx,visitor.ty);
-  const trace=FURNITURE.paths(start,bounds,open);
-  let goal=null,nearest=Infinity;
-  for(const key of trace.keys()){
-    const [x,y]=key.split(',').map(Number);
-    const distance=(x-wanted.x)**2+(y-wanted.y)**2;
-    if(distance<nearest){nearest=distance;goal={x,y};}
+let visitorConversation=null;
+const visitorLimit=10, visitorSpeed=82;
+let visitorSerial=0, visitorNavigation=null;
+const visitorFailures=[];
+const visitorKey=({x,y})=>x+','+y;
+const visitorExit=()=>tilePoint(layout.spawn.x*TILE,layout.spawn.y*TILE);
+
+function visitNavigation(){
+  if(visitorNavigation?.revision===placementRevision&&visitorNavigation.rooms===state.aquarium.rooms)return visitorNavigation;
+  const view=roomView(), bounds=view.bounds, memo=new Map();
+  const solids=activePlacements().filter(item=>BUILD_DEFS[item.type].solid).map(placedRect);
+  const free=(x,y)=>view.permits(x,y,8)&&!customSolid('aquarium',x,y,8)&&
+    !hitsEdited(aquariumTank,x,y,8,aquariumTank)&&!solids.some(box=>circleRectHit(x,y,8,box));
+  const open=(x,y)=>{
+    const key=x+','+y;
+    if(!memo.has(key))memo.set(key,free((x+.5)*TILE,(y+.5)*TILE));
+    return memo.get(key);
+  };
+  const edge=(x,y,nx,ny)=>free((x+nx+1)*TILE/2,(y+ny+1)*TILE/2);
+  visitorNavigation={revision:placementRevision,rooms:state.aquarium.rooms,open,edge,
+    viewpoints:new Map(),bounds:{minX:bounds.x/TILE,minY:bounds.y/TILE,maxX:(bounds.x+bounds.w)/TILE-1,maxY:(bounds.y+bounds.h)/TILE-1}};
+  return visitorNavigation;
+}
+
+function visitorExhibits(){
+  const decor=new Map(), exhibits=[];
+  for(const item of activePlacements()){
+    const box=placedRect(item), room=visitorKey(ROOM_GEOMETRY.locate(box.x,box.y));
+    if(BUILD_DEFS[item.type].capacity)exhibits.push({id:item.uid,box,room,fish:item.fish});
+    else{
+      if(!decor.has(room))decor.set(room,new Set());
+      decor.get(room).add(item.type);
+    }
   }
+  return [{id:'main',box:aquariumTank,room:'0,0',fish:state.aquarium.displayed},...exhibits].map(exhibit=>({
+    ...exhibit,species:Object.keys(exhibit.fish||{}).filter(id=>exhibit.fish[id]>0&&Object.hasOwn(SPECIES,id)),
+    decor:decor.get(exhibit.room)?.size||0
+  }));
+}
+
+function viewingPositions(exhibit){
+  const {box,room}=exhibit, {open,viewpoints}=visitNavigation();
+  if(viewpoints.has(exhibit.id))return viewpoints.get(exhibit.id);
+  const start=tilePoint(box.x,box.y),end=tilePoint(box.x+box.w-1,box.y+box.h-1);
+  const doors=roomView().doors(ROOM_GEOMETRY.locate(box.x,box.y),2*TILE);
   const points=[];
-  for(let point=goal;point;point=trace.get(point.x+','+point.y))points.push(tileCenter(point));
-  visitor.waypoints=points.reverse();
-  visitor.revision=placementRevision;
+  const consider=(x,y)=>{
+    const point=tileCenter({x,y});
+    if(visitorKey(ROOM_GEOMETRY.locate(point.x,point.y))===room&&open(x,y)&&
+      visitorKey(visitorExit())!==visitorKey({x,y})&&
+      !doors.some(door=>rectContains(door,point.x,point.y)))points.push({x,y});
+  };
+  for(let x=start.x;x<=end.x;x++){consider(x,end.y+1);consider(x,start.y-1);}
+  for(let y=start.y;y<=end.y;y++){consider(start.x-1,y);consider(end.x+1,y);}
+  viewpoints.set(exhibit.id,points);
+  return points;
+}
+
+function visitorPath(trace,point){
+  const path=[];
+  for(let step=point;step;step=trace.get(visitorKey(step)))path.push(tileCenter(step));
+  return path.reverse();
+}
+function visitorLog(visitor, reason){
+  visitorFailures.push(visitor.id+' · '+reason);
+  if(visitorFailures.length>12)visitorFailures.shift();
+}
+
+function finishVisitor(visitor){
+  if(visitor.score!=null)return;
+  visitor.score=VISITORS.satisfaction(visitor.memory);
+  if(visitor.period!==Math.floor((state.absoluteMinutes-240)/1440))return;
+  const stats=state.aquarium.visitStats??VISITORS.empty();
+  state.aquarium.visitStats={count:stats.count+1,sum:stats.sum+visitor.score,
+    tickets:stats.tickets+visitor.ticket,comment:VISITORS.comment(visitor.score)};
+}
+function planVisitor(visitor, leaving=false){
+  const nav=visitNavigation(), tile=tilePoint(visitor.x,visitor.y);
+  const exit=visitorExit();
+  const trace=FURNITURE.paths(tile,nav.bounds,nav.open,leaving?exit:undefined,nav.edge,12000);
+  visitor.nav=nav;
+  if(leaving){
+    visitor.phase='leaving';visitor.goal=null;
+    if(trace.has(visitorKey(exit)))visitor.path=visitorPath(trace,exit);
+    else{visitorLog(visitor,'출입구 경로를 찾을 수 없음');visitor.phase='exiting';}
+    return;
+  }
+  const occupied=new Set(visualVisitors.filter(other=>other!==visitor&&other.goal).map(other=>visitorKey(other.goal.point)));
+  const profile=visitor.profile;
+  let best=-Infinity, goal=null;
+  const exhibits=visitorExhibits();
+  for(const exhibit of exhibits){
+    if(!exhibit.species.length||visitor.memory.exhibits.has(exhibit.id))continue;
+    for(const point of viewingPositions(exhibit)){
+      const key=visitorKey(point);
+      if(!trace.has(key)||occupied.has(key))continue;
+      const diversity=exhibit.species.filter(id=>!visitor.memory.species.has(id)).length;
+      const score=diversity*profile.diversity+exhibit.species.filter(id=>SPECIES[id].rarity==='고급').length*profile.rare+
+        Math.min(4,exhibit.decor)*profile.decor+(exhibit.room==='0,0'?0:profile.expansion)+
+        (exhibit.species.includes(visitor.preferred)?4:0)+
+        (exhibit.id==='main'&&point.y*TILE>=exhibit.box.y+exhibit.box.h?
+          18-Math.abs(point.x-(exhibit.box.x+exhibit.box.w*.40)/TILE)*2:0)-.75*(Math.abs(point.x-tile.x)+Math.abs(point.y-tile.y));
+      if(score>best){best=score;goal={exhibit,point};}
+    }
+  }
+  if(!goal){
+    if(exhibits.some(exhibit=>exhibit.species.length&&!visitor.memory.exhibits.has(exhibit.id))){
+      visitor.memory.misses++;visitorLog(visitor,'비어 있는 관람 위치나 경로를 찾을 수 없음');
+    }
+    finishVisitor(visitor);planVisitor(visitor,true);return;
+  }
+  visitor.goal=goal;visitor.path=visitorPath(trace,goal.point);visitor.phase='moving';
+}
+
+function spawnVisitor(ticket){
+  if(visualVisitors.length>=visitorLimit)return false;
+  const profile=VISITORS.profiles[Math.floor(Math.random()*VISITORS.profiles.length)];
+  const choices=Object.keys(SPECIES).filter(id=>!profile.rare||SPECIES[id].rarity==='고급');
+  visualVisitors.push({id:++visitorSerial,x:layout.spawn.x*TILE,y:layout.spawn.y*TILE,dir:'up',
+    profile,preferred:choices[Math.floor(Math.random()*choices.length)],phase:'entering',timer:.65,
+    ticket,period:Math.floor((state.absoluteMinutes-240)/1440),memory:VISITORS.experience(),talks:0,age:0,
+    shirt:['#d98b70','#6e9dbc','#8e78a4','#75a07e'][Math.floor(Math.random()*4)]});
+  return true;
 }
 function updateVisitors(dt){
-  if(!state.aquarium.isOpen||reputation()<=0||!aquariumOpenHours())return;
-  visitorClock-=dt;
-  if(visitorClock<=0){
-    visitorClock=clamp(8-reputation()*.14,2.7,8)+Math.random()*3;
-    const a=state.aquarium;
-    if(Math.random()<acceptance()){
-      a.totalVisitors++;a.todayVisitors++;a.todayTicketRevenue+=a.ticketPrice;
-      a.todaySatisfactionSum+=clamp(82-(a.ticketPrice-recommendedTicket())*6+Math.random()*12-6,25,100);
-      state.pendingRevenue+=a.ticketPrice;
-      if(state.scene==='aquarium')visualVisitors.push({
-        x:layout.spawn.x*TILE,y:layout.spawn.y*TILE,
-        tx:(compactLayout?9+Math.random()*7:12+Math.random()*18)*TILE,
-        ty:(compactLayout?10.5:14+Math.random()*9)*TILE,
-        t:8+Math.random()*8,shirt:['#d98b70','#6e9dbc','#8e78a4','#75a07e'][Math.floor(Math.random()*4)],dir:'up'
-      });
-    }else a.turnedAway++;
+  if(state.aquarium.isOpen&&reputation()>0&&aquariumOpenHours()){
+    visitorClock-=dt;
+    if(visitorClock<=0){
+      visitorClock=clamp(8-reputation()*.14,2.7,8)+Math.random()*3;
+      const a=state.aquarium;
+      if(Math.random()<acceptance()){
+        a.totalVisitors++;a.todayVisitors++;a.todayTicketRevenue+=a.ticketPrice;
+        state.pendingRevenue+=a.ticketPrice;
+        if(state.scene==='aquarium')spawnVisitor(a.ticketPrice);
+      }else a.turnedAway++;
+    }
   }
+  if(state.scene!=='aquarium')return;
   for(let i=visualVisitors.length-1;i>=0;i--){
     const visitor=visualVisitors[i];
-    visitor.t-=dt;
-    if(visitor.t<=0){visualVisitors.splice(i,1);continue;}
-    if(compactLayout&&visitor.revision!==placementRevision)routeVisitor(visitor);
-    const target=compactLayout?visitor.waypoints[0]:{x:visitor.tx,y:visitor.ty};
-    if(!target)continue;
+    visitor.age+=dt;
+    visitor.timer-=dt;
+    const {phase}=visitor;
+    if(phase==='exiting'||visitor.age>150){if(phase!=='exiting'){visitorLog(visitor,'체류 시간 초과');finishVisitor(visitor);}visualVisitors.splice(i,1);continue;}
+    if(phase==='entering'&&visitor.timer<=0){planVisitor(visitor);continue;}
+    if(phase==='viewing'&&visitor.timer<=0){
+      visitor.phase='reacting';visitor.timer=.8;continue;
+    }
+    if(phase==='reacting'&&visitor.timer<=0){planVisitor(visitor);continue;}
+    if(phase!=='moving'&&phase!=='leaving')continue;
+    if(visitor.nav!==visitNavigation()){planVisitor(visitor,phase==='leaving');continue;}
+    const target=visitor.path[0];
+    if(!target){
+      if(phase==='leaving'){visitor.phase='exiting';continue;}
+      const exhibit=visitorExhibits().find(item=>item.id===visitor.goal.exhibit.id&&item.species.length);
+      if(!exhibit){planVisitor(visitor);continue;}
+      VISITORS.observe(visitor.memory,exhibit,visitor.preferred);
+      visitor.goal.exhibit=exhibit;visitor.dir=visitor.y>=exhibit.box.y+exhibit.box.h?'up':
+        visitor.y<exhibit.box.y?'down':visitor.x<exhibit.box.x?'right':'left';
+      visitor.phase='viewing';visitor.timer=visitor.profile.dwell+(exhibit.species.includes(visitor.preferred)?1.5:0);
+      continue;
+    }
     const dx=target.x-visitor.x,dy=target.y-visitor.y,distance=Math.hypot(dx,dy);
-    if(distance<=Math.max(1,40*dt)){visitor.waypoints?.shift();continue;}
+    if(distance<1){visitor.path.shift();continue;}
     visitor.dir=Math.abs(dx)>Math.abs(dy)?dx<0?'left':'right':dy<0?'up':'down';
-    const x=visitor.x+dx/distance*40*dt,y=visitor.y+dy/distance*40*dt;
-    if(!isSolidAquarium(x,visitor.y,6))visitor.x=x;
-    if(!isSolidAquarium(visitor.x,y,6))visitor.y=y;
+    const step=Math.min(distance,visitorSpeed*dt);
+    const x=visitor.x+dx/distance*step,y=visitor.y+dy/distance*step;
+    if(isSolidAquarium(x,y,8)){
+      visitorLog(visitor,'이동 경로 중 충돌');
+      if(phase==='leaving')visitor.phase='exiting';
+      else{visitor.memory.misses++;finishVisitor(visitor);planVisitor(visitor,true);}
+      continue;
+    }
+    visitor.x=x;visitor.y=y;
+    const room=visitorKey(ROOM_GEOMETRY.locate(x,y));
+    if(room!=='0,0')visitor.memory.rooms.add(room);
   }
 }
 
@@ -716,7 +861,10 @@ function pointerWorld(e){const r=canvas.getBoundingClientRect();input.sx=(e.clie
 function nearestVillageNpc(x,y){if(state.scene!=='village')return null;let best=null,bd=CONFIG.interactDistance;for(const n of npcs){const dp=dist(state.player.x,state.player.y,n.x,n.y),dc=dist(x,y,n.x,n.y);if(dp<bd&&dc<72){best=n;bd=dp}}return best}
 function buildingAt(x,y){if(state.scene!=='village')return null;for(const b of buildings){const rc=tileRect(b),qx=clamp(state.player.x,rc.x,rc.x+rc.w),qy=clamp(state.player.y,rc.y,rc.y+rc.h);if(rectContains(rc,x,y,14)&&dist(state.player.x,state.player.y,qx,qy)<CONFIG.interactDistance)return b}return null}
 function shopObjectAt(x,y){if(state.scene!=='shop')return null;const customerSide=rectContains(editedCollision.has(shopCounter)?{x:shopCounter.x,y:shopCounter.y+shopCounter.h,w:shopCounter.w,h:75}:shopServiceZone,state.player.x,state.player.y,18);const clickedCounter=rectContains(shopCounter,x,y,24);const clickedMarco=dist(x,y,shopMarco.x,shopMarco.y)<92;if(customerSide&&(clickedCounter||clickedMarco))return{id:'shopService'};if(rectContains(shopExit,x,y,12)&&dist(state.player.x,state.player.y,shopExit.x+shopExit.w/2,shopExit.y)<130)return{id:'shopExit'};return null}
-function aquariumObjectAt(x,y){if(state.scene!=='aquarium')return null;if(rectContains(aquariumExit,x,y,12)&&dist(state.player.x,state.player.y,aquariumExit.x+aquariumExit.w/2,aquariumExit.y+aquariumExit.h/2)<150)return{id:'exit'};if(rectContains(aquariumTank,x,y,12)){const qx=clamp(state.player.x,aquariumTank.x,aquariumTank.x+aquariumTank.w),qy=clamp(state.player.y,aquariumTank.y,aquariumTank.y+aquariumTank.h);if(dist(state.player.x,state.player.y,qx,qy)<CONFIG.interactDistance)return{id:'mainTank'}}let selected=null,bestDepth=-Infinity;for(const p of activePlacements()){const rc=placedRect(p),qx=clamp(state.player.x,rc.x,rc.x+rc.w),qy=clamp(state.player.y,rc.y,rc.y+rc.h);const depth=BUILD_DEFS[p.type].ground?-1e9:rc.y+rc.h;
+function aquariumObjectAt(x,y){if(state.scene!=='aquarium')return null;
+  const visitor=visualVisitors.find(v=>v.phase!=='exiting'&&dist(x,y,v.x,v.y)<21&&
+    dist(state.player.x,state.player.y,v.x,v.y)<CONFIG.interactDistance);
+  if(visitor)return {id:'visitor',visitor};if(rectContains(aquariumExit,x,y,12)&&dist(state.player.x,state.player.y,aquariumExit.x+aquariumExit.w/2,aquariumExit.y+aquariumExit.h/2)<150)return{id:'exit'};if(rectContains(aquariumTank,x,y,12)){const qx=clamp(state.player.x,aquariumTank.x,aquariumTank.x+aquariumTank.w),qy=clamp(state.player.y,aquariumTank.y,aquariumTank.y+aquariumTank.h);if(dist(state.player.x,state.player.y,qx,qy)<CONFIG.interactDistance)return{id:'mainTank'}}let selected=null,bestDepth=-Infinity;for(const p of activePlacements()){const rc=placedRect(p),qx=clamp(state.player.x,rc.x,rc.x+rc.w),qy=clamp(state.player.y,rc.y,rc.y+rc.h);const depth=BUILD_DEFS[p.type].ground?-1e9:rc.y+rc.h;
   if(depth>=bestDepth&&rectContains(furnitureBounds(p,rc),x,y,8)&&
     dist(state.player.x,state.player.y,qx,qy)<CONFIG.interactDistance){selected=p;bestDepth=depth;}
   }return selected?{id:'placed',p:selected}:null}
@@ -743,7 +891,7 @@ function busStopAtPointer(){
   const stop=nearbyBusStop();
   return stop&&rectContains(stop,input.wx,input.wy,8)?{id:'busStop'}:null;
 }
-function handleWorldClick(){const t=targetAtPointer();if(!t){showToast('조금 더 가까이 가서 좌클릭해보세요.');return}if(t.room){enterHome(t);return}if(t.id==='homeExit'){leaveHome();return}if(t.id==='furnitureService'){openFurnitureShop();return}if(t.id==='busStop'){showToast('연못 마을 정류장 · 현재 운행하는 노선이 없습니다.');return}if(t.name&&t.style){interactNpc(t);return}if(t.kind){interactBuilding(t);return}if(t.id==='shopService'){openShop();return}if(t.id==='shopExit'){transitionScene('village','shop');return}if(t.id==='exit'){transitionScene('village','aquarium');return}if(t.id==='mainTank'){openMainTank();return}if(t.id==='placed'){if(BUILD_DEFS[t.p.type]?.capacity)openPlacedTank(t.p.uid);else openFurniturePlacement(t.p)}}
+function handleWorldClick(){const t=targetAtPointer();if(!t){showToast('조금 더 가까이 가서 좌클릭해보세요.');return}if(t.room){enterHome(t);return}if(t.id==='homeExit'){leaveHome();return}if(t.id==='furnitureService'){openFurnitureShop();return}if(t.id==='busStop'){showToast('연못 마을 정류장 · 현재 운행하는 노선이 없습니다.');return}if(t.name&&t.style){interactNpc(t);return}if(t.kind){interactBuilding(t);return}if(t.id==='shopService'){openShop();return}if(t.id==='shopExit'){transitionScene('village','shop');return}if(t.id==='exit'){transitionScene('village','aquarium');return}if(t.id==='mainTank'){openMainTank();return}if(t.id==='visitor'){talkToVisitor(t.visitor);return}if(t.id==='placed'){if(BUILD_DEFS[t.p.type]?.capacity)openPlacedTank(t.p.uid);else openFurniturePlacement(t.p)}}
 function interactBuilding(b){if(b.kind==='aquarium')transitionScene('aquarium','village');else if(b.kind==='shop')transitionScene('shop','village');else enterHome({room:MAP.houseRoom(Math.max(0,buildings.indexOf(b)-2))});}
 function interactNpc(n){switch(n.id){case'bruno':if(!state.story.firstTankRepaired){state.story.firstTankRepaired=true;state.story.stage=Math.max(state.story.stage,1);showDialogue('브루노','낡긴 했지만 메인 수조 하나는 다시 살릴 수 있겠어. 여과장치는 손봤다. 이제 연못에서 뭔가 잡아 와봐.','🔧');saveGame()}else showDialogue('브루노','수조는 내가 살려놨다. 안에 뭘 넣을지는 네 몫이야.','🔧');break;case'rohan':showDialogue('로한','연못은 물색부터 봐. 가장자리는 얕고, 짙은 쪽으로 갈수록 깊다. 어느 수심에 찌를 넣느냐에 따라 사는 녀석이 달라.','🎣');break;case'yotri':showDialogue('요트리',isNight()?'밤 연못은 낮이랑 달라. 조용히 보면 밤에만 움직이는 애들이 보여.':'난 밤에 연못 보는 걸 좋아해. 낮에는 안 보이던 애들이 나오거든.','🌙');break;case'luka':showDialogue('루카','저 버스, 오늘도 그냥 지나가네. 언젠가는 여기에도 다시 멈추겠지?','🚌');break;default:showDialogue('마을 주민','아쿠아리움 다시 연다며? 마을이 조금 활기차겠네.','🙂')}}
 function villageExitPosition(kind){
@@ -873,8 +1021,20 @@ function rotatePlacement(){if(!buildState.active)return;const d=BUILD_DEFS[build
 // --- Modal UI ----------------------------------------------------------------
 function showToast(text,d=2.2){dom.toast.textContent=text;dom.toast.classList.remove('hidden');ui.toast=d}
 function updateToast(dt){if(ui.toast>0){ui.toast-=dt;if(ui.toast<=0)dom.toast.classList.add('hidden')}}
-function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;if(ui.modal==='codex'&&kind!=='codex')codexUI.close();ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions();if(kind!=='pendingCatch'&&developerWorld?.isEditing(document.activeElement))dom.modalClose.focus()}
-function closeModal(save=true){if(state.pendingCatch)return;if(ui.modal==='shop'&&shopUI.cancel())return;inventoryUI.cancelDrag();if(ui.modal==='codex')codexUI.close();ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
+function openModal(kind,html){if(state.pendingCatch&&kind!=='pendingCatch')return;endVisitorConversation();if(ui.modal==='codex'&&kind!=='codex')codexUI.close();ui.modal=kind;input.keys.clear();dom.modalClose.classList.toggle('hidden',kind==='pendingCatch');dom.modalContent.innerHTML=html;dom.modalLayer.classList.remove('hidden');canvas.style.filter='blur(4px) brightness(.76)';bindModalActions();if(kind!=='pendingCatch'&&developerWorld?.isEditing(document.activeElement))dom.modalClose.focus()}
+function closeModal(save=true){if(state.pendingCatch)return;endVisitorConversation();if(ui.modal==='shop'&&shopUI.cancel())return;inventoryUI.cancelDrag();if(ui.modal==='codex')codexUI.close();ui.modal=null;dom.modalLayer.classList.add('hidden');dom.modalContent.innerHTML='';canvas.style.filter='';if(save)saveGame();refreshHud(true)}
+function talkToVisitor(visitor){
+  if(ui.modal||state.pendingCatch)return;
+  const line=VISITORS.dialogue(visitor,SPECIES);
+  showDialogue(visitor.profile.name,line);
+  visitorConversation={visitor,phase:visitor.phase};
+  visitor.phase='talking';
+}
+function endVisitorConversation(){
+  if(!visitorConversation)return;
+  visitorConversation.visitor.phase=visitorConversation.phase;
+  visitorConversation=null;
+}
 function showDialogue(name,text,emoji='🙂'){openModal('dialogue',`<div class="dialogue-portrait">${emoji}</div><div class="dialogue-name">${escapeHtml(name)}</div><div class="dialogue-text">${escapeHtml(text)}</div>`)}
 const inventoryUI=window.FishingAquariumInventoryUI.createInventoryUI({
   container:dom.modalContent,getState:()=>state,show:openModal,
@@ -969,6 +1129,7 @@ function openEquipment(){openBag('equipment')}
 function displayedAllTotal(){let t=displayedTotal(state.aquarium.displayed);for(const p of activePlacements())t+=displayedTotal(p.fish||{});return t}
 function openAquariumStatus(){
   const a=state.aquarium,last=state.lastSettlement;
+  const stats=a.visitStats, average=VISITORS.summary(stats), rate=VISITORS.multiplier(average)-100;
   const tanks=state.placed.filter(p=>BUILD_DEFS[p.type]?.capacity);
   const stored=state.placed.filter(p=>p.stored&&BUILD_DEFS[p.type].capacity);
   const count=(fish,capacity)=>`${displayedTotal(fish||{})}/${capacity}마리`;
@@ -986,6 +1147,8 @@ function openAquariumStatus(){
       <section class="panel-card"><b>운영 정보</b>
         <p>${a.isOpen?'운영 중':'준비 중'} · 전시 ${displayedAllTotal()}마리 · 평판 ${reputation()}</p>
         <p>오늘 방문 ${a.todayVisitors}명 · 정산 대기 ${a.todayTicketRevenue}G</p>
+        <p>관람 완료 ${stats?.count||0}명 · ${average===null?'집계된 관람이 없습니다':`평균 만족도 ${average}점`}</p>
+        ${average===null?'':`<p>완료 입장료 예상 보정 ${rate>0?'+':''}${rate}%</p><p>“${escapeHtml(stats.comment)}”</p>`}
         <p>누적 입장 ${a.totalVisitors}명 · 입장 포기 ${a.turnedAway}명</p>
         ${last?`<p>최근 정산 ${last.day}일 · ${last.visitors}명 · 순수익 ${last.net}G</p>`:''}
         <div class="manager-row"><button aria-label="입장료 내리기" data-action="ticketMinus">−</button>
@@ -1032,7 +1195,7 @@ function commitTankTransfer(order){
   if(!['aquarium','village'].includes(state.scene)||ui.modal!=='tank'||fishing||cast.mode!=='idle')return {error:'수조 화면에서만 옮길 수 있습니다.'};
   const result=TANKS.transact(state,order,next=>SAVE_SYSTEM.save(next).ok);
   if(result.state){
-    state=result.state;
+    state=result.state;placementRevision++;
     if(result.reopened)showToast('작은 재개장! 마을 주민들이 찾아오기 시작합니다.');
     refreshHud(true);
   }
@@ -1063,7 +1226,7 @@ function commitTrade(order){
   if(result.state){state=result.state;refreshHud(true);}
   return result;
 }
-function openSettlement(s){openModal('settlement',`<h2 class="panel-title">🌅 ${s.day}일 영업 정산</h2><div class="panel-card">방문객 ${s.visitors}명<br>입장료 수익 ${s.revenue}G<br>평균 만족도 ${s.avgSatisfaction}%<hr><b>순수익 ${s.net}G</b></div>`)}
+function openSettlement(s){openModal('settlement',`<h2 class="panel-title">🌅 ${s.day}일 영업 정산</h2><div class="panel-card">방문객 ${s.visitors}명<br>입장료 수익 ${s.revenue}G<br>${s.completed?`완료 ${s.completed}명 · 평균 만족도 ${s.avgSatisfaction}점 · 보정 ${s.rate}%`:'완료 관람 보정 없음'}<hr><b>순수익 ${s.net}G</b></div>`)}
 function bindModalActions(){dom.modalContent.querySelectorAll('[data-action]').forEach(btn=>btn.addEventListener('click',event=>{if(btn.dataset.action!=='buyFurniture'||event.detail<=1)handleModalAction(btn.dataset.action,btn.dataset.id,btn.dataset.kind,btn.dataset.uid);}))}
 function handleModalAction(action,id,kind,uid){
   if(['buyFurniture','inspectFurniture','moveFurniture','storeFurniture'].includes(action)){furnitureAction(action,id);return;}
@@ -1275,13 +1438,20 @@ function drawPerson(x,y,style,dir,moving,name,isPlayer=false,npcId=null){
   if(dir!=='up'){const eyeShift=dir==='left'?-2:dir==='right'?2:0;ctx.fillStyle='#f7f1df';if(isPlayer){ctx.fillRect(-5+eyeShift,-16,4,3);ctx.fillRect(2+eyeShift,-16,4,3)}ctx.fillStyle='#26231f';ctx.fillRect(-4+eyeShift,-15,2,2);ctx.fillRect(3+eyeShift,-15,2,2);ctx.fillStyle='#b86f61';ctx.fillRect(-1+eyeShift,-10,3,1)}
   ctx.restore();if(name)pixelText(name,s.x,s.y-31,9,'#fff0bd','center')
 }
+function drawVisitor(v){
+  drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,
+    v.phase==='moving'||v.phase==='leaving',null,false);
+  const marker=v.phase==='reacting'?(VISITORS.satisfaction(v.memory)>=80?'♥':'♪'):
+    v.phase==='viewing'&&v.timer>v.profile.dwell-.6?'!':'';
+  if(marker){const point=w2s(v.x,v.y);pixelText(marker,point.x,point.y-36,13,'#fff0ad','center');}
+}
 function drawEntities(originVisible=true,aquarium=false){const list=[];
   if(aquarium)for(const item of state.placed){
     if(item.stored||BUILD_DEFS[item.type].ground)continue;
     const box=placedRect(item);
     if(visible(furnitureBounds(item,box),0))list.push({y:box.y+box.h,fn:()=>drawFurniture(item,box,false)});
   }
-  if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!isGroundObject(o.asset))list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});for(const v of visualVisitors)list.push({y:v.y,fn:()=>drawPerson(v.x,v.y,{hair:'#514038',body:v.shirt,accent:'#e4d39e',skin:'#dca67c'},v.dir,true,null,false)})}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);if(measuringPerformance)drawnObjects+=list.length;for(const e of list)e.fn()}
+  if(state.scene==='village'){for(const n of npcs)list.push({y:n.y,fn:()=>drawPerson(n.x,n.y,n.style,n.dir,n.moving,n.id.startsWith('resident')?null:n.name,false,n.id)})}else if(state.scene==='shop'){list.push({y:shopMarco.y,fn:()=>drawPerson(shopMarco.x,shopMarco.y,shopMarco.style,shopMarco.dir,false,'마르코',false)})}else if(originVisible){for(const o of customObjects.aquarium)if(!isGroundObject(o.asset))list.push({y:o.y+o.h+o.depth,fn:()=>drawEditedObject(o)});}if(aquarium)for(const v of visualVisitors){if(visible(rect(v.x,v.y,1,1),45))list.push({y:v.y,fn:()=>drawVisitor(v)});}list.push({y:state.player.y,fn:()=>drawPerson(state.player.x,state.player.y,{hair:'#4b342c',body:'#416a91',accent:'#f1ead4',skin:'#efc29d'},state.player.dir,input.keys.size>0&&!ui.modal&&!buildState.active,null,true)});list.sort((a,b)=>a.y-b.y);if(measuringPerformance)drawnObjects+=list.length;for(const e of list)e.fn()}
 function drawCastStuff(){if(state.scene!=='village')return;if(cast.mode==='charging'&&cast.landing){const a=w2s(state.player.x,state.player.y),b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.setLineDash([7,7]);ctx.strokeStyle='#fff0a8d9';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y-10);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=cast.depth?DEPTH[cast.depth].color:'#cf6b64';ctx.beginPath();ctx.arc(b.x,b.y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff5cf';ctx.stroke();ctx.restore()}if(['waiting','bite'].includes(cast.mode)&&cast.landing){const b=w2s(cast.landing.x,cast.landing.y);ctx.save();ctx.translate(b.x,b.y+Math.sin(cast.pulse)*2);ctx.fillStyle='#f6f0de';ctx.fillRect(-3,-8,6,8);ctx.fillStyle='#d95b4e';ctx.fillRect(-3,-12,6,5);ctx.fillStyle='#283d47';ctx.fillRect(-1,-17,2,5);ctx.restore()}}
 const villageDrawList=[];
 function drawVillage(){
@@ -1488,7 +1658,15 @@ function drawCollisionDebug(){
   }
   ctx.restore();
 }
-function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();if(weatherTint){ctx.fillStyle=weatherTint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}drawWeather();if(collisionDebug||developerSession.collision)drawCollisionDebug();if(developerSession.route)drawDeveloperPath();drawFishingOverlay()}
+function render(){ctx.clearRect(0,0,VIEW.w,VIEW.h);SCENE_RENDERERS.render(state.scene);drawBuildGhost();drawLighting();if(weatherTint){ctx.fillStyle=weatherTint;ctx.fillRect(0,0,VIEW.w,VIEW.h)}drawWeather();if(collisionDebug||developerSession.collision)drawCollisionDebug();if(developerSession.route)drawDeveloperPath();
+  if(developerSession.visitorRoute&&state.scene==='aquarium'){
+    ctx.save();ctx.strokeStyle='#fff5a0';ctx.lineWidth=2;
+    for(const v of visualVisitors){
+      const start=w2s(v.x,v.y);ctx.beginPath();ctx.moveTo(start.x,start.y);
+      for(const point of v.path||[]){const s=w2s(point.x,point.y);ctx.lineTo(s.x,s.y);}ctx.stroke();
+    }
+    ctx.restore();
+  }drawFishingOverlay()}
 
 function resizeViewport(){const r=shell.getBoundingClientRect(),aspect=clamp(r.width/Math.max(1,r.height),CONFIG.minAspect,CONFIG.maxAspect);VIEW.h=state.scene==='home'?Math.max(activeHome.room.height+112,Math.ceil((activeHome.room.width+64)/aspect)):CONFIG.baseH;VIEW.w=Math.round(VIEW.h*aspect);canvas.width=VIEW.w;canvas.height=VIEW.h;ctx.imageSmoothingEnabled=false}
 function updateCamera(dt){
@@ -1496,7 +1674,8 @@ function updateCamera(dt){
   if(state.scene==='home'){camera.x=(size.w-VIEW.w)/2;camera.y=(size.h-VIEW.h)/2;return;}
   const x=size.x||0,y=size.y||0;
   const centered=compactLayout&&state.scene==='aquarium';
-  const focus=developerSession.focus?.until>performance.now()&&state.scene==='village'?developerSession.focus.npc:state.player;
+  const tracked=state.scene==='aquarium'&&developerSession.visitorFocus&&visualVisitors.at(-1);
+  const focus=tracked||(developerSession.focus?.until>performance.now()&&state.scene==='village'?developerSession.focus.npc:state.player);
   const tx=centered&&size.w<VIEW.w?x+(size.w-VIEW.w)/2:clamp(focus.x-VIEW.w/2,x,x+Math.max(0,size.w-VIEW.w));
   const ty=centered&&size.h<VIEW.h?y+(size.h-VIEW.h)/2:clamp(focus.y-VIEW.h/2,y,y+Math.max(0,size.h-VIEW.h));
   const t=1-Math.exp(-7*dt);
@@ -1505,7 +1684,7 @@ function updateCamera(dt){
 function fixedUpdate(dt){if(!fishing&&!ui.modal){if(!developerSession.paused)advanceTime(dt);updatePlayer(dt);updateNpcs(dt);updateVisitors(dt);updateCast(dt)}updateFishing(dt);updateCamera(dt);updateRain(dt);updateToast(dt);saveClock+=dt;if(saveClock>=6){saveClock=0;saveGame()}refreshHud()}
 
 function keyCode(e){if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code))return e.code;const k=String(e.key||'').toLowerCase();return k==='w'?'KeyW':k==='a'?'KeyA':k==='s'?'KeyS':k==='d'?'KeyD':null}
-document.addEventListener('keydown',e=>{if(developerWorld?.isEditing(e.target))return;const c=keyCode(e);if(c){if(ui.modal)return;developerSession.focus=null;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
+document.addEventListener('keydown',e=>{if(developerWorld?.isEditing(e.target))return;const c=keyCode(e);if(c){if(ui.modal)return;developerSession.focus=null;developerSession.visitorFocus=false;input.keys.add(c);e.preventDefault();return}if(e.code==='Escape'){if(buildState.active)cancelPlacement();else if(ui.modal)closeModal();else if(cast.mode==='charging')resetCast();e.preventDefault()}},true);
 document.addEventListener('keyup',e=>{const c=keyCode(e);if(c){input.keys.delete(c);if(!developerWorld?.isEditing(e.target))e.preventDefault()}},true);
 window.addEventListener('blur',()=>{input.keys.clear();input.pointerDown=false});
 const touchWalk=document.getElementById('touchWalk');
@@ -1811,6 +1990,13 @@ function readDeveloperTools(tab,sub){
     return `${npc.name} · 현재 (${point(npc)})\n목적지 (${point(npcTarget(npc))})\n${developerSession.pausedNpcs.has(npc.id)?'정지됨':npc.moving?'이동 중':'대기 중'} · 경로 ${Math.max(0,npc.path.length-npc.pathIndex)}개\n경로 표시 ${developerSession.route?'켜짐':'꺼짐'} · 충돌 표시 ${developerSession.collision?'켜짐':'꺼짐'}`;
   }
   if(tab==='aquarium'){
+    if(sub==='관광객'){
+      const preview=VISITORS.revenue(a.todayTicketRevenue,a.visitStats);
+      return [`관광객 ${visualVisitors.length}/${visitorLimit}명 · 예상 정산 ${preview.net}G`,
+        ...visualVisitors.map(v=>`#${v.id} ${v.profile.name} · ${v.phase} · ${VISITORS.satisfaction(v.memory)}점
+목표: ${v.goal?.exhibit.id??'—'} · 방: ${[...v.memory.rooms].join(' / ')||'—'} · 수조: ${[...v.memory.exhibits].join(', ')||'—'}`),
+        ...visitorFailures].join('\n');
+    }
     if(sub==='운영')return `오늘 방문 ${a.todayVisitors}명 · 누적 ${a.totalVisitors}명\n입장료 ${a.ticketPrice}G · 정산 대기 ${a.todayTicketRevenue}G\n최근 순수익 ${state.lastSettlement?.net??'—'}`;
     if(sub==='방 확장')return a.rooms.map(room=>{
       const links=roomView().doors(room).map(d=>d.name).join(' · ');
@@ -1865,11 +2051,19 @@ function developerAction(name,args){
       setClockCoordinates((day-1)*1440+minute);refreshHud(true);
       return '시각을 변경했습니다. 직접 변경은 정산을 실행하지 않습니다.';
     }
-    case 'advance':setAbsoluteMinutes(state.absoluteMinutes+amount);refreshHud(true);return '시간을 진행했습니다.';
+    case 'advance':if(!setAbsoluteMinutes(state.absoluteMinutes+amount))throw new Error('정산을 저장하지 못했습니다.');refreshHud(true);return '시간을 진행했습니다.';
     case 'settlement':{
       const index=Math.max(Math.floor((state.absoluteMinutes-240)/1440),state.developerSettlementIndex??-1)+1;
-      setAbsoluteMinutes(index*1440+240);saveGame();refreshHud(true);return '다음 04:00 정산을 실행했습니다.';
+      if(!setAbsoluteMinutes(index*1440+240))throw new Error('정산을 저장하지 못했습니다.');saveGame();refreshHud(true);return '다음 04:00 정산을 실행했습니다.';
     }
+    case 'visitorFocus':
+      developerSession.visitorFocus=!developerSession.visitorFocus;return '최근 관광객 따라보기를 전환했습니다.';
+    case 'visitorRoute':
+      developerSession.visitorRoute=!developerSession.visitorRoute;return '관광객 경로 표시를 전환했습니다.';
+    case 'visitorSpawn':
+      if(state.scene!=='aquarium')throw new Error('아쿠아리움 안에서 관광객을 생성하세요.');
+      if(!spawnVisitor(0))throw new Error('관광객이 가득 찼습니다.');
+      return '개발 관광객을 생성했습니다.';
     case 'weather':
       if(!Object.hasOwn(WEATHER,args.weather))throw new Error('날씨를 선택하세요.');
       state.weather=args.weather;

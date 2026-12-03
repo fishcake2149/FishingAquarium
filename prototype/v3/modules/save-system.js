@@ -72,6 +72,7 @@
         ...d,
         version: config.saveVersion,
         ...(config.developerMode?{developerSettlementIndex:integer(s.developerSettlementIndex,-1,-1)}:{}),
+        ...(Number.isSafeInteger(s.settlementIndex)?{settlementIndex:s.settlementIndex}:{}),
         absoluteMinutes,
         day: Math.floor(absoluteMinutes / 1440) + 1,
         minute: ((absoluteMinutes % 1440) + 1440) % 1440,
@@ -147,13 +148,22 @@
           lastDay: integer(record.lastDay, integer(record.firstDay, 1, 1), 1)
         };
       }
+      if (aquarium.visitStats && typeof aquarium.visitStats === 'object') {
+        const stats = aquarium.visitStats;
+        const count=integer(stats.count,0,0,1000000);
+        state.aquarium.visitStats={ count,sum:finite(stats.sum,0,0,count*100),
+          tickets:integer(stats.tickets,0,0,state.aquarium.todayTicketRevenue),
+          comment:typeof stats.comment==='string'?stats.comment.slice(0,120):'' };
+      }
       if (s.lastSettlement && typeof s.lastSettlement === 'object') {
         const settlement = s.lastSettlement;
         state.lastSettlement = {
           day: integer(settlement.day, 1, 1), visitors: integer(settlement.visitors, 0, 0),
           ticketPrice: integer(settlement.ticketPrice, 0, 0), revenue: integer(settlement.revenue, 0, 0),
           expenses: integer(settlement.expenses, 0, 0), net: integer(settlement.net, 0),
-          avgSatisfaction: finite(settlement.avgSatisfaction, 0, 0, 100)
+          avgSatisfaction: finite(settlement.avgSatisfaction, 0, 0, 100),
+          ...(settlement.completed==null?{}:{completed:integer(settlement.completed,0,0)}),
+          ...([80,100,110,120].includes(settlement.rate)?{rate:settlement.rate}:{})
         };
       }
       const placed = Array.isArray(s.placed) ? s.placed : [];
