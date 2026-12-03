@@ -2966,7 +2966,7 @@ test('8.4.1 마을의 작은 꽃과 풀은 캐릭터보다 먼저 그리며 밤�
   await page.screenshot({path:info.outputPath('village-day.png')});
   await devTab(panel,'환경 설정');await devTab(panel,'시간');
   await panel.locator('#devTime').fill('21:00');
-  await panel.getByRole('button',{name:'시각 적용'}).click();
+  await panel.getByRole('button',{name:'시간 적용'}).click();
   await expect.poll(frames).toContain('screen');
   const night=await frames();
   expect(night.indexOf('screen')).toBeGreaterThan(night.indexOf('player'));
