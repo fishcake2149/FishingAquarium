@@ -2173,7 +2173,7 @@ test('8.1-A 기존 굽이물 저장을 유지하고 에디터에서 시제품 JS
 const RENEWED='/prototype/v3/?map=river-renewed';
 const RENEWED_SAVE='fishingAquarium_river-renewed';
 
-test('8.1-B 3타일 전망대와 시설 8곳을 연결하며 수심과 기존 충돌을 보존한다',async({page})=>{
+test('8.1-B 3타일 전망대와 기존 시설 및 새 가구점을 연결하며 수심과 충돌을 보존한다',async({page})=>{
   await page.goto(RENEWED);
   await expect(page.locator('#locationText')).toContainText('리뉴얼');
   const result=await page.evaluate(async()=>{
@@ -2201,7 +2201,10 @@ test('8.1-B 3타일 전망대와 시설 8곳을 연결하며 수심과 기존 �
   });
   expect(result).toMatchObject({theme:'renewed',width:2048,height:1344,errors:[],depths:true,collision:true,
     stairs:96,wall:false,steps:true,outlook:true});
-  expect(result.doors).toHaveLength(8);
+  expect(result.doors.sort()).toEqual([
+    'building:aquarium','building:shop','custom:luka','custom:resident',
+    'custom:river-woodworks','custom:rohan','custom:shore-cottage','custom:workshop','custom:yotri'
+  ]);
 });
 
 test('8.1-B 별도 저장 키와 에디터 JSON에 리뉴얼 표현이 유지된다',async({page})=>{
@@ -2530,12 +2533,18 @@ test('8.2 통합 에디터의 타일·오브젝트 변경, 실행 취소와 개�
   await editor.locator('#canvas').click({position:{x:110,y:80}});
   await editor.locator('#play').click();
   await expect(page).toHaveURL(/devDraft=/);
-  const state=await page.evaluate(()=>({
+  const state=await page.evaluate(async()=>({
     dev:JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1:developer82')),
-    ordinary:localStorage.getItem('fishingAquarium_mapEditor_v1')
+    ordinary:localStorage.getItem('fishingAquarium_mapEditor_v1'),
+    baseline:(await window.FishingAquariumMap.fetchRenewedVillage()).scenes.village.objects
   }));
   expect(state.ordinary).toBeNull();
-  expect(state.dev.scenes.village.objects).toHaveLength(255);
+  const saved=state.dev.scenes.village.objects;
+  const originalIds=new Set(state.baseline.map(object=>object.id));
+  expect(saved.filter(object=>originalIds.has(object.id))).toEqual(state.baseline);
+  expect(saved.filter(object=>!originalIds.has(object.id))).toEqual([
+    expect.objectContaining({asset:'pine',id:expect.stringMatching(/^custom:/)})
+  ]);
 });
 
 test('8.2 실제 개발 날씨·날짜와 04:00 정산 보호, 기존 아이템 지급',async({page})=>{
