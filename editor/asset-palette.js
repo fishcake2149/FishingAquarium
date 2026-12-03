@@ -7,7 +7,7 @@
   const categories=[
     ['floor','바닥',[floor('grass','잔디'),floor('dirt','흙길'),floor('stone','돌길'),floor('sand','모래'),floor('wood','나무 바닥'),floor('ceramic','실내 타일')]],
     ['buildings','건물',[
-      entry('house-scale-study','시제품 주택',[160,140],{area:'outside'}),entry('house-small','작은 주택',[96,96],{area:'outside'}),entry('house-standard','일반 주택',[128,96],{area:'outside'}),
+      entry('furniture-shop','원목 가구점',[160,108],{area:'outside',preview:'interior-furniture-shop'}),entry('house-scale-study','시제품 주택',[160,140],{area:'outside'}),entry('house-small','작은 주택',[96,96],{area:'outside'}),entry('house-standard','일반 주택',[128,96],{area:'outside'}),
       entry('house-large','큰 주택',[160,128],{area:'outside'}),entry('house-wood','목조 주택 · 작업장',[128,128],{area:'outside'}),
       entry('building:shop','실제 상점',null,{area:'outside',preview:'shop'}),entry('building:aquarium','실제 아쿠아리움',null,{area:'outside',preview:'aquarium'}),
       entry('shop','상점 외관 장식',[288,224],{area:'outside'}),entry('aquarium','아쿠아리움 외관 장식',[384,256],{area:'outside'}),

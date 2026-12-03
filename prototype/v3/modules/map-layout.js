@@ -31,7 +31,7 @@
     resident3:{hours:[0,15],inside:[31,57],outside:[38,64]}
   });
   const traversal=window.FishingAquariumTraversal;
-  const houses=['house-small','house-standard','house-large','house-wood','house-scale-study'];
+  const houses=['house-small','house-standard','house-large','house-wood','house-scale-study','furniture-shop'];
   const furnishings=['bed','desk','shelf','kitchen','rug','rod','bench','plant','lamp','fence','chair','table'];
   const assets=['tree','tree-scale-study','pine','rock','shop','aquarium','tank','small-tank','flower','grass','dirt','stone','water','wall','floor','exit','bus-stop','bus','shrub','signpost','cabinet','aquatic-plant','driftwood','grass-tuft','planter',...furnishings,...houses,...traversal.passages];
   function prop(id,asset,x,y,w,h,solid=true){

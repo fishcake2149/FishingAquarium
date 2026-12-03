@@ -2173,7 +2173,7 @@ test('8.1-A 기존 굽이물 저장을 유지하고 에디터에서 시제품 JS
 const RENEWED='/prototype/v3/?map=river-renewed';
 const RENEWED_SAVE='fishingAquarium_river-renewed';
 
-test('8.1-B 3타일 전망대와 시설 8곳을 연결하며 수심과 기존 충돌을 보존한다',async({page})=>{
+test('8.1-B 3타일 전망대와 기존 시설 및 새 가구점을 연결하며 수심과 충돌을 보존한다',async({page})=>{
   await page.goto(RENEWED);
   await expect(page.locator('#locationText')).toContainText('리뉴얼');
   const result=await page.evaluate(async()=>{
@@ -2201,7 +2201,10 @@ test('8.1-B 3타일 전망대와 시설 8곳을 연결하며 수심과 기존 �
   });
   expect(result).toMatchObject({theme:'renewed',width:2048,height:1344,errors:[],depths:true,collision:true,
     stairs:96,wall:false,steps:true,outlook:true});
-  expect(result.doors).toHaveLength(8);
+  expect(result.doors.sort()).toEqual([
+    'building:aquarium','building:shop','custom:luka','custom:resident',
+    'custom:river-woodworks','custom:rohan','custom:shore-cottage','custom:workshop','custom:yotri'
+  ]);
 });
 
 test('8.1-B 별도 저장 키와 에디터 JSON에 리뉴얼 표현이 유지된다',async({page})=>{
@@ -2318,7 +2321,7 @@ test('8.1-C.1 신규 24×16 전시관에는 메인 수조만 있고 지급품이
   await expect(panel.getByRole('button',{name:'수조 관리',exact:true})).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.locator('#buildButton').click();
-  await expect(panel.getByRole('button',{name:'배치 시작'})).toHaveCount(3);
+  await expect(panel.getByRole('button',{name:'배치 시작'})).toHaveCount(8);
   for(const button of await panel.getByRole('button',{name:'배치 시작'}).all())await expect(button).toBeDisabled();
   await page.keyboard.press('Escape');
   const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),RENEWED_SAVE);
@@ -2341,14 +2344,13 @@ async function recordAquariumDrawOrder(page){
     };
     ctx.drawImage=function(image,...args){
       if(this.canvas.id==='worldCanvas'){
-        const match=image?.src?.match(/\/(rug|player|tank)\.png(?:\?|$)/);
-        if(match)window.aquariumDraws.push(match[1]);
+        const match=image?.src?.match(/\/(interior-rug|player|tank)\.png(?:\?|$)/);
+        if(match)window.aquariumDraws.push(match[1]==='interior-rug'?(args[2]===252?'rug':'placed-rug'):match[1]);
       }
       return draw.call(this,image,...args);
     };
     ctx.fillRect=function(...args){
       if(this.canvas.id==='worldCanvas'){
-        if(this.fillStyle==='#b96f6c')window.aquariumDraws.push('placed-rug');
         if(this.fillStyle==='#d98b70'){
           window.aquariumDraws.push('visitor');
           window.aquariumRightmostVisitor=Math.max(window.aquariumRightmostVisitor,this.getTransform().e);
@@ -2531,12 +2533,18 @@ test('8.2 통합 에디터의 타일·오브젝트 변경, 실행 취소와 개�
   await editor.locator('#canvas').click({position:{x:110,y:80}});
   await editor.locator('#play').click();
   await expect(page).toHaveURL(/devDraft=/);
-  const state=await page.evaluate(()=>({
+  const state=await page.evaluate(async()=>({
     dev:JSON.parse(localStorage.getItem('fishingAquarium_mapEditor_v1:developer82')),
-    ordinary:localStorage.getItem('fishingAquarium_mapEditor_v1')
+    ordinary:localStorage.getItem('fishingAquarium_mapEditor_v1'),
+    baseline:(await window.FishingAquariumMap.fetchRenewedVillage()).scenes.village.objects
   }));
   expect(state.ordinary).toBeNull();
-  expect(state.dev.scenes.village.objects).toHaveLength(255);
+  const saved=state.dev.scenes.village.objects;
+  const originalIds=new Set(state.baseline.map(object=>object.id));
+  expect(saved.filter(object=>originalIds.has(object.id))).toEqual(state.baseline);
+  expect(saved.filter(object=>!originalIds.has(object.id))).toEqual([
+    expect.objectContaining({asset:'pine',id:expect.stringMatching(/^custom:/)})
+  ]);
 });
 
 test('8.2 실제 개발 날씨·날짜와 04:00 정산 보호, 기존 아이템 지급',async({page})=>{
@@ -2580,4 +2588,175 @@ test('8.2 터치 전용 브라우저에서는 개발자 도구를 초기화하�
     await expect(page.locator('#locationText')).toContainText('굽이물 마을');
     expect(await page.evaluate(key=>localStorage.getItem(key),DEV82_SAVE)).toBeNull();
   }finally{await context.close();}
+});
+
+async function seedFurniturePlay(page, overrides) {
+  await page.addInitScript(({ key, data }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(data));
+  }, { key: RENEWED_SAVE, data: { version: 31, absoluteMinutes: 660,
+    story: { firstTankRepaired: true, stage: 3 }, aquarium: { layoutSize: [24, 16] }, ...overrides } });
+  await page.goto(RENEWED);
+  await page.waitForFunction(() => window.FishingAquariumDebug);
+}
+
+function furnitureSave(page) {
+  return page.evaluate(key => JSON.parse(localStorage.getItem(key)), RENEWED_SAVE);
+}
+
+test('8.3 마을 가구점 출입, 골드 부족, 구매 1회 차감과 새로고침', async ({ page }, info) => {
+  await seedFurniturePlay(page, { scene: 'village', player: { x: 592, y: 236, dir: 'up' }, money: 80 });
+  await page.evaluate(() => window.FishingAquariumArt.ready);
+  const connected = await page.evaluate(() => {
+    const free = window.FishingAquariumDebug.canStand;
+    const queue = [[592, 236]], seen = new Set(['592,236']);
+    for (let i = 0; i < queue.length; i++) {
+      const [x, y] = queue[i];
+      if (Math.hypot(x - 560, y - 528) < 20) return true;
+      for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8]]) {
+        const nx = x + dx, ny = y + dy, key = nx + ',' + ny;
+        if (nx < 400 || nx > 790 || ny < 215 || ny > 600 || seen.has(key) || !free(nx, ny)) continue;
+        seen.add(key); queue.push([nx, ny]);
+      }
+    }
+    return false;
+  });
+  expect(connected).toBe(true);
+  await expect(page.locator('#interactionHint')).toContainText('원목 가구점');
+  await page.screenshot({ path: info.outputPath('woodworks-exterior.png') });
+  await clickWorld(page, 592, 207);
+  await expect(page.locator('#locationText')).toContainText('원목 가구점');
+  await page.screenshot({ path: info.outputPath('woodworks-interior.png') });
+  await page.keyboard.down('KeyW');
+  try {
+    await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.player().y)).toBeLessThan(232);
+  } finally { await page.keyboard.up('KeyW'); }
+  await clickWorld(page, 208, 141);
+  const shop = page.locator('#modalContent');
+  await expect(shop.getByRole('heading', { name: '굽이물 원목 가구점' })).toBeVisible();
+  await expect(shop.locator('.furniture-card')).toHaveCount(8);
+  await expect(shop.locator('[data-id=table]')).toBeDisabled();
+  await expect(shop.locator('[data-id=table]')).toContainText('골드 부족');
+  await page.screenshot({ path: info.outputPath('woodworks-catalog.png') });
+  await shop.locator('[data-id=bench]').dblclick();
+  await expect(shop.getByRole('status')).toContainText('1개');
+  expect(await furnitureSave(page)).toMatchObject({ money: 5, scene: 'village', buildInventory: { bench: 1 } });
+  await page.locator('#modalClose').click();
+  await clickWorld(page, 208, 277);
+  await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.viewport().scene)).toBe('village');
+  await page.reload();
+  await expect(page.locator('#moneyText')).toHaveText('5G');
+  expect((await furnitureSave(page)).buildInventory.bench).toBe(1);
+});
+
+test('8.3 배치 제한, 이동 취소, 회수와 재설치 후 저장 보존', async ({ page }, info) => {
+  await seedFurniturePlay(page, { scene: 'aquarium', player: { x: 300, y: 430, dir: 'up' },
+    money: 200, buildInventory: { bench: 1, rug: 1 },
+    placed: [{ uid: 'legacy-plant', type: 'plant', tx: 19, ty: 12 }],
+    aquarium: { layoutSize: [24, 16], rooms: [{ x: 0, y: 0 }, { x: 1, y: 0 }], displayed: { carp: 1 } } });
+  await expect(page.locator('#buildButton')).toBeVisible();
+  await page.waitForFunction(() => window.FishingAquariumDebug.camera().y < -30);
+  const bag = () => page.locator('#buildButton').click();
+  const start = id => page.locator(`[data-action=place][data-id=${id}]`).click();
+  await bag();
+  await start('bench');
+  await clickWorld(page, 200, 170);
+  await expect(page.locator('#buildStatus')).toContainText('막는 위치');
+  await clickWorld(page, 100, 442);
+  await expect(page.locator('#buildStatus')).toContainText('막는 위치');
+  await clickWorld(page, 388, 430);
+  await expect(page.locator('#toast')).toContainText('설치 완료');
+  const bench = (await furnitureSave(page)).placed.find(item => item.type === 'bench');
+  expect(bench).toMatchObject({ tx: 12, ty: 13 });
+  await clickWorld(page, 402, 435);
+  await page.getByRole('button', { name: '이동', exact: true }).click();
+  await page.locator('#cancelBuild').click();
+  expect((await furnitureSave(page)).placed.find(item => item.uid === bench.uid)).toEqual(bench);
+  await clickWorld(page, 402, 435);
+  await page.getByRole('button', { name: '이동', exact: true }).click();
+  await clickWorld(page, 450, 430);
+  await expect(page.locator('#toast')).toContainText('이동 완료');
+  expect((await furnitureSave(page)).placed.find(item => item.uid === bench.uid)).toMatchObject({ tx: 14, ty: 13 });
+  await bag();
+  await start('rug');
+  await clickWorld(page, 420, 396);
+  await expect(page.locator('#toast')).toContainText('설치 완료');
+  await page.screenshot({ path: info.outputPath('furnished-aquarium.png') });
+  await bag();
+  await page.getByRole('button', { name: '원목 벤치 · 타일 (14, 13)' }).click();
+  await page.getByRole('button', { name: '보관함으로 회수' }).click();
+  expect(await furnitureSave(page)).toMatchObject({ money: 200, buildInventory: { bench: 1, rug: 0 } });
+  await bag();
+  await start('bench');
+  await clickWorld(page, 389, 430);
+  await expect(page.locator('#toast')).toContainText('설치 완료');
+  const saved = await furnitureSave(page);
+  expect(saved.placed.filter(item => item.type === 'bench')).toHaveLength(1);
+  await page.reload();
+  await expect(page.locator('#buildButton')).toBeVisible();
+  expect(await furnitureSave(page)).toMatchObject({ money: 200, buildInventory: { bench: 0, rug: 0 },
+    placed: saved.placed, aquarium: { displayed: { carp: 1 }, rooms: [{ x: 0, y: 0 }, { x: 1, y: 0 }] } });
+});
+
+test.describe('8.3 모바일 터치', () => {
+  test.use({ viewport: { width: 760, height: 480 }, hasTouch: true, isMobile: true });
+  test('이동과 가구 배치 미리보기·확정을 분리한다', async ({ page }, info) => {
+    await seedFurniturePlay(page, { scene: 'aquarium', player: { x: 300, y: 430, dir: 'up' },
+      buildInventory: { plant: 1 } });
+    await expect(page.locator('#touchWalk')).toBeVisible();
+    const left = await page.getByRole('button', { name: '왼쪽으로 이동' }).boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
+      touchPoints: [{ x: left.x + left.width / 2, y: left.y + left.height / 2 }] });
+    try {
+      await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.player().x)).toBeLessThan(280);
+    } finally { await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+
+    await page.locator('#buildButton').tap();
+    await page.locator('[data-action=place][data-id=plant]').tap();
+    await expect(page.locator('#touchWalk')).toBeHidden();
+    const point = await page.locator('canvas#worldCanvas').evaluate(canvas => {
+      const camera = window.FishingAquariumDebug.camera(), rect = canvas.getBoundingClientRect();
+      return { x: rect.left + (395 - camera.x) * rect.width / canvas.width,
+        y: rect.top + (426 - camera.y) * rect.height / canvas.height };
+    });
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.locator('#buildStatus')).toContainText('한 번 더');
+    expect((await furnitureSave(page)).placed ?? []).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath('touch-preview.png') });
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.locator('#toast')).toContainText('설치 완료');
+    await expect(page.locator('#touchWalk')).toBeVisible();
+    expect((await furnitureSave(page)).placed).toMatchObject([{ type: 'plant' }]);
+  });
+});
+
+test('8.3 저장 거절 시 가구와 골드를 변경하지 않고 개발자 재고를 격리한다', async ({ page }) => {
+  await seedFurniturePlay(page, { scene: 'village', player: { x: 592, y: 236, dir: 'up' }, money: 100 });
+  await clickWorld(page, 592, 208);
+  await expect(page.locator('#locationText')).toContainText('원목 가구점');
+  await page.keyboard.down('KeyW');
+  try {
+    await expect.poll(() => page.evaluate(() => window.FishingAquariumDebug.player().y)).toBeLessThan(230);
+  } finally { await page.keyboard.up('KeyW'); }
+  await clickWorld(page, 208, 143);
+  await expect(page.locator('[data-action=buyFurniture][data-id=plant]')).toBeEnabled();
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException('forced quota', 'QuotaExceededError');
+      return write.call(this, name, value);
+    };
+  }, RENEWED_SAVE);
+  await page.locator('[data-action=buyFurniture][data-id=plant]').click();
+  await expect(page.locator('#toast')).toContainText('저장');
+  await expect(page.locator('#moneyText')).toHaveText('100G');
+  expect((await furnitureSave(page)).buildInventory?.plant ?? 0).toBe(0);
+  const normal = await furnitureSave(page);
+  const panel = await openWorkbench(page);
+  await devTab(panel, '아쿠아리움');
+  await panel.getByRole('tab', { name: '테스트 아이템' }).click();
+  await panel.locator('#devBuild').selectOption('bench');
+  await panel.getByRole('button', { name: '테스트 지급' }).click();
+  expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)), DEV82_SAVE)).buildInventory.bench).toBe(1);
+  expect(await furnitureSave(page)).toEqual(normal);
 });

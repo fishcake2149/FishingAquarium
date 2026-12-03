@@ -35,7 +35,23 @@
   const ITEMS = Object.freeze({wideBait:{id:'wideBait',name:'와이드 미끼',type:'bait',price:3,sell:1,stack:99,icon:'◯',description:'Catch Bar 크기 +20%'},curiosityBait:{id:'curiosityBait',name:'호기심 미끼',type:'bait',price:3,sell:1,stack:99,icon:'✦',description:'고급 생물 출현 가중치 증가'},iceBomb:{id:'iceBomb',name:'얼음 폭탄',type:'active',price:80,sell:40,stack:20,icon:'❄',description:'낚시 중 약 3초 동안 생물 이동 속도 감소'}});
   const RODS = Object.freeze({basic:{id:'basic',name:'기본 낚싯대',barMult:1,buy:0,sell:40,description:'튼튼한 기본 낚싯대'},wide:{id:'wide',name:'와이드 낚싯대',barMult:1.5,buy:250,sell:150,description:'Catch Bar 기본 크기 +50%'}});
   const BOBBERS = Object.freeze({basic:{id:'basic',name:'기본 찌',biteMult:1,controlMult:1,description:'표준형 찌'}});
-  const BUILD_DEFS = Object.freeze({smallTank:{id:'smallTank',name:'소형 수조',icon:'▣',tw:2,th:1,rotatable:true,solid:true,capacity:4},rug:{id:'rug',name:'봄빛 러그',icon:'▦',tw:3,th:2,rotatable:true,solid:false,capacity:0},plant:{id:'plant',name:'화분',icon:'♣',tw:1,th:1,rotatable:false,solid:true,capacity:0}});
+  const FURNITURE_STORE = 'river-woodworks';
+  const furniture = (id, name, tw, th, price, options = {}) => Object.freeze({
+    id, name, tw, th, price, theme: '굽이물 원목', store: FURNITURE_STORE,
+    asset: id === 'smallTank' ? 'small-tank' : id,
+    artWidth: tw * TILE, artHeight: th * TILE,
+    solid: true, ground: false, rotatable: false, capacity: 0, ...options
+  });
+  const BUILD_DEFS = Object.freeze({
+    smallTank: furniture('smallTank', '소형 수조', 2, 1, 160, {capacity: 4, rotatable: true, artHeight: 48, theme: '목재와 유리'}),
+    rug: furniture('rug', '봄빛 러그', 3, 2, 50, {solid: false, ground: true, rotatable: true}),
+    plant: furniture('plant', '화분', 1, 1, 35, {artHeight: 48}),
+    bench: furniture('bench', '원목 벤치', 2, 1, 75, {artHeight: 48}),
+    table: furniture('table', '원목 테이블', 2, 2, 110),
+    chair: furniture('chair', '원목 의자', 1, 1, 45, {artHeight: 48}),
+    shelf: furniture('shelf', '원목 선반', 2, 1, 135, {artHeight: 64}),
+    lamp: furniture('lamp', '황동 스탠드', 1, 1, 70, {artHeight: 64})
+  });
 
-  return Object.freeze({ TILE, CONFIG, BAR_ACCEL, WEATHER, DEPTH, SPECIES, ITEMS, RODS, BOBBERS, BUILD_DEFS });
+  return Object.freeze({ TILE, CONFIG, BAR_ACCEL, WEATHER, DEPTH, SPECIES, ITEMS, RODS, BOBBERS, BUILD_DEFS, FURNITURE_STORE });
 });
