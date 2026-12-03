@@ -1701,8 +1701,8 @@ for(const button of touchWalk.querySelectorAll('button')){
 canvas.tabIndex=0;
 canvas.addEventListener('pointermove',e=>{pointerWorld(e);updateTankTooltip()});
 canvas.addEventListener('pointerleave',()=>{canvas.title=''});
-let placementClick=false;
-canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;placementClick=buildState.active;pointerWorld(e);input.pointerDown=true;canvas.focus({preventScroll:true});if(buildState.active){
+let placementClick=false,touchWorldClick=false;
+canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;touchWorldClick=false;placementClick=buildState.active;pointerWorld(e);input.pointerDown=true;canvas.focus({preventScroll:true});if(buildState.active){
   const target=buildState.tx+','+buildState.ty+','+buildState.rot;
   if(e.pointerType==='touch'&&buildState.touchTarget!==target){
     buildState.touchTarget=target;
@@ -1710,7 +1710,13 @@ canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;placementClick=
   }else confirmPlacement();
   e.preventDefault();return;
 }if(fishing||ui.modal)return;if(targetAtPointer())return;if(cast.mode==='idle'&&startCast())e.preventDefault()});
-canvas.addEventListener('pointerup',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=false;if(placementClick){placementClick=false;return;}if(fishing||ui.modal)return;if(buildState.active)return;if(cast.mode==='charging'){releaseCast();return}if(cast.mode==='waiting'){resetCast();showToast('찌를 회수했습니다.');return}handleWorldClick()});
+canvas.addEventListener('pointerup',e=>{if(e.button!==0)return;pointerWorld(e);input.pointerDown=false;if(placementClick){placementClick=false;return;}if(fishing||ui.modal)return;if(buildState.active)return;if(cast.mode==='charging'){releaseCast();return}if(cast.mode==='waiting'){resetCast();showToast('찌를 회수했습니다.');return}
+  // A touch produces a compatibility click after pointerup. Open any dialog
+  // from that click so it cannot end up clicking its newly opened backdrop.
+  if(e.pointerType==='touch'){touchWorldClick=true;return;}
+  handleWorldClick();
+});
+canvas.addEventListener('click',()=>{if(touchWorldClick){touchWorldClick=false;handleWorldClick();}});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 dom.fishingOverlay.addEventListener('pointerdown',e=>{if(e.button===0)input.pointerDown=true});dom.fishingOverlay.addEventListener('pointerup',e=>{if(e.button===0)input.pointerDown=false});dom.iceBombButton.addEventListener('pointerdown',e=>{e.stopPropagation();input.pointerDown=false;useIceBomb()});dom.modalClose.addEventListener('click',()=>closeModal());dom.modalBackdrop.addEventListener('click',()=>closeModal());
 document.querySelectorAll('[data-panel]').forEach(btn=>btn.addEventListener('click',()=>{if(buildState.active||ui.modal==='tank'||ui.modal==='codex'||ui.modal==='rooms')return;const p=btn.dataset.panel;if(p==='inventory')openInventory();else if(p==='codex')openCodex();else if(p==='equipment')openEquipment();else if(p==='aquarium')openAquariumStatus()}));
