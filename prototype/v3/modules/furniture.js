@@ -41,19 +41,19 @@
   }
 
   // The same four-neighbor traversal serves placement validation and visitor routing.
-  function paths(start, { minX, minY, maxX, maxY }, open, destination) {
+  function paths(start, { minX, minY, maxX, maxY }, open, destination, edge = () => true, limit = Infinity) {
     const key = (x, y) => x + ',' + y;
     const first = key(start.x, start.y);
     const trace = new Map();
     if (!open(start.x, start.y)) return trace;
     const queue = [start];
     trace.set(first, null);
-    for (let index = 0; index < queue.length; index++) {
+    for (let index = 0; index < queue.length && index < limit; index++) {
       const { x, y } = queue[index];
       if (destination?.x === x && destination?.y === y) break;
       for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
         const nx = x + dx, ny = y + dy, next = key(nx, ny);
-        if (nx < minX || nx > maxX || ny < minY || ny > maxY || trace.has(next) || !open(nx, ny)) continue;
+        if (nx < minX || nx > maxX || ny < minY || ny > maxY || trace.has(next) || !open(nx, ny) || !edge(x, y, nx, ny)) continue;
         trace.set(next, { x, y });
         queue.push({ x: nx, y: ny });
       }

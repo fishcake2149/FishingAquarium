@@ -5,7 +5,7 @@
     environment: ['☀', '환경 설정', ['날씨', '시간', '날짜', '조명']],
     player: ['♙', '플레이어', ['기본 정보', '골드', '순간이동', '인벤토리']],
     npc: ['◎', 'NPC 관리', ['NPC 목록', '이동 상태', '경로 탐색', '충돌 디버그']],
-    aquarium: ['◈', '아쿠아리움', ['수조', '운영', '방 확장', '테스트 아이템']],
+    aquarium: ['◈', '아쿠아리움', ['수조', '운영', '관광객', '방 확장', '테스트 아이템']],
     performance: ['▥', '성능 분석', ['실시간 지표']],
     data: ['▤', '데이터 관리', ['저장과 복원', '초기화']]
   };
@@ -86,6 +86,7 @@
         case 'aquarium':
           if(sub==='테스트 아이템')return `<label>기존 설치물 <select id="devBuild">${options(api.buildItems())}</select></label>
             ${number('수량','devQuantity',1,99,1)}${button('테스트 지급','build')}${readout()}`;
+          if(sub==='관광객')return `${readout()}${button('관광객 생성','visitorSpawn')}${button('경로 표시 / 숨기기','visitorRoute')}${button('최근 관광객 따라보기','visitorFocus')}`;
           if(sub==='운영')return `${readout()}${button('04:00 정산 실행','settlement','다음 미정산 04:00으로 진행합니다')}`;
           if(sub==='방 확장')return `${readout()}<label>보유한 방 <select id="devRoom">${options(api.rooms())}</select></label>
             ${button('방으로 이동','room')}${button('기존 확장 화면 열기','roomPlan')}`;
