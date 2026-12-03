@@ -7,6 +7,128 @@
       "height": 1344,
       "objects": [
         {
+          "id": "custom:river-woodworks",
+          "asset": "furniture-shop",
+          "x": 512,
+          "y": 112,
+          "w": 160,
+          "h": 108,
+          "collision": {
+            "x": 14,
+            "y": 47,
+            "w": 132,
+            "h": 55
+          },
+          "room": {
+            "width": 416,
+            "height": 320,
+            "objects": [
+              {
+                "id": "custom:woodworks-counter",
+                "asset": "table",
+                "x": 160,
+                "y": 112,
+                "w": 96,
+                "h": 48,
+                "collision": {
+                  "x": 4,
+                  "y": 17,
+                  "w": 88,
+                  "h": 29
+                }
+              },
+              {
+                "id": "custom:woodworks-shelf",
+                "asset": "shelf",
+                "x": 64,
+                "y": 48,
+                "w": 64,
+                "h": 64,
+                "collision": {
+                  "x": 3,
+                  "y": 32,
+                  "w": 58,
+                  "h": 31
+                }
+              },
+              {
+                "id": "custom:woodworks-bench",
+                "asset": "bench",
+                "x": 288,
+                "y": 68,
+                "w": 64,
+                "h": 48,
+                "collision": {
+                  "x": 3,
+                  "y": 19,
+                  "w": 58,
+                  "h": 28
+                }
+              },
+              {
+                "id": "custom:woodworks-plant",
+                "asset": "plant",
+                "x": 48,
+                "y": 181,
+                "w": 32,
+                "h": 48,
+                "collision": {
+                  "x": 4,
+                  "y": 19,
+                  "w": 24,
+                  "h": 26
+                }
+              },
+              {
+                "id": "custom:woodworks-lamp",
+                "asset": "lamp",
+                "x": 336,
+                "y": 146,
+                "w": 32,
+                "h": 64,
+                "collision": {
+                  "x": 6,
+                  "y": 39,
+                  "w": 20,
+                  "h": 21
+                }
+              },
+              {
+                "id": "custom:woodworks-rug",
+                "asset": "rug",
+                "x": 160,
+                "y": 173,
+                "w": 96,
+                "h": 64,
+                "collision": null
+              },
+              {
+                "id": "custom:woodworks-chair",
+                "asset": "chair",
+                "x": 282,
+                "y": 166,
+                "w": 32,
+                "h": 48,
+                "collision": {
+                  "x": 2,
+                  "y": 21,
+                  "w": 28,
+                  "h": 24
+                }
+              },
+              {
+                "id": "custom:woodworks-exit",
+                "asset": "exit",
+                "x": 184,
+                "y": 269,
+                "w": 48,
+                "h": 24,
+                "collision": null
+              }
+            ]
+          }
+        },
+        {
           "id": "spawn:player",
           "x": 560,
           "y": 528,
@@ -3729,6 +3851,23 @@
         }
       ],
       "tiles": {
+        "18,7": "dirt",
+        "19,7": "dirt",
+        "20,7": "dirt",
+        "21,7": "dirt",
+        "21,8": "dirt",
+        "21,9": "dirt",
+        "21,10": "dirt",
+        "21,11": "dirt",
+        "21,12": "dirt",
+        "21,13": "dirt",
+        "22,7": "dirt",
+        "22,8": "dirt",
+        "22,9": "dirt",
+        "22,10": "dirt",
+        "22,11": "dirt",
+        "22,12": "dirt",
+        "22,13": "dirt",
         "17,0": "sand",
         "18,0": "near",
         "19,0": "near",
