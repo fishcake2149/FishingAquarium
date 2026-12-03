@@ -4,6 +4,7 @@ const SAVE_KEY = 'fishingAquarium_v31';
 const VILLAGE6='/prototype/v3/?map=village6';
 
 async function clickWorld(page,x,y){
+  await expect(page.locator('#sceneFade')).not.toHaveClass(/active/);
   const canvas=page.locator('#worldCanvas');
   const point=await canvas.evaluate((el,{x,y})=>{
     const c=window.FishingAquariumDebug.camera(),r=el.getBoundingClientRect();
@@ -147,8 +148,8 @@ test('빈 마을을 만들고 타일과 개별 주택 내부를 저장한다',as
 test('새 마을의 주택에 들어갔다가 원래 문 앞으로 돌아온다',async({page})=>{
   await seedFreeMap(page,{spawn:{x:240,y:452},house:true});
   await page.goto('/prototype/v3/?map=draft&start=village');
-  const canvas=page.locator('#worldCanvas');
-  await canvas.click({position:{x:240,y:330}});
+  await page.waitForFunction(()=>window.FishingAquariumDebug?.viewport().scene==='village');
+  await clickWorld(page,240,330);
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('home');
   await clickWorld(page,256,286);
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
@@ -1668,22 +1669,19 @@ async function openPoster(page,ids){
 }
 const posterIds=['minnow','loach','crucian','snail','waterBug','frog','carp','shrimp','divingBeetle','goldfish','salamander','softshell','snakehead','bullhead'];
 
-test('자연사 포스터 두 장에 14종 그림을 로드하고 표본과 이름이 겹치지 않는다',async({page},testInfo)=>{
+test('한 화면 도감에 14종 그림을 로드하고 표본과 이름이 겹치지 않는다',async({page},testInfo)=>{
   const poster=await openPoster(page,posterIds);
   await expect(poster).toContainText('연못 생물 도감 · 14/14');
-  const numbers=[];
-  for(const tab of [0,1]){
-    if(tab)await poster.locator('[data-codex-page="1"]').click();
-    await expect.poll(()=>poster.locator('.codex-art img').evaluateAll(images=>images.filter(img=>img.complete&&img.naturalWidth).length)).toBe(7);
-    numbers.push(...await poster.locator('[data-codex-number]').evaluateAll(tiles=>tiles.map(tile=>Number(tile.dataset.codexNumber))));
-    const overlaps=await poster.locator('[data-codex-number]').evaluateAll(tiles=>{
-      const regions=tiles.map(tile=>tile.getBoundingClientRect());
-      return regions.some((a,i)=>regions.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top));
-    });
-    expect(overlaps).toBe(false);
-    await page.screenshot({path:testInfo.outputPath(`poster-${tab+1}.png`)});
-  }
+  await expect(poster.locator('[data-codex-page]')).toHaveCount(0);
+  await expect.poll(()=>poster.locator('.codex-art img').evaluateAll(images=>images.filter(img=>img.complete&&img.naturalWidth).length)).toBe(14);
+  const numbers=await poster.locator('[data-codex-number]').evaluateAll(tiles=>tiles.map(tile=>Number(tile.dataset.codexNumber)));
   expect(numbers.sort((a,b)=>a-b)).toEqual(Array.from({length:14},(_,i)=>i+1));
+  const overlaps=await poster.locator('[data-codex-number]').evaluateAll(tiles=>{
+    const regions=tiles.map(tile=>tile.getBoundingClientRect());
+    return regions.some((a,i)=>regions.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top));
+  });
+  expect(overlaps).toBe(false);
+  await page.screenshot({path:testInfo.outputPath('codex-grid.png')});
 });
 
 test('미발견 정보 보호, 툴팁, 상세, 개별 NEW 저장과 작은 도감 창',async({page},testInfo)=>{
@@ -1717,12 +1715,10 @@ test('미발견 정보 보호, 툴팁, 상세, 개별 NEW 저장과 작은 도�
   expect(cleared.money).toBe(77);
   expect(cleared.aquarium.displayed).toEqual({carp:2});
   expect(cleared.inventory.fish).toEqual({minnow:2});
-  await poster.locator('[data-codex-page="0"]').focus();
-  await page.keyboard.press('ArrowRight');
   await expect(poster.locator('[data-codex-number="10"]')).toContainText('NEW');
   await page.reload();
   await page.locator('[data-panel="codex"]').click();
-  await expect(poster.locator('[data-codex-page="1"]')).toHaveAttribute('aria-pressed','true');
+  await expect(poster.locator('[data-codex-number]')).toHaveCount(14);
   await page.setViewportSize({width:760,height:480});
   const gold=poster.locator('[data-codex-number="10"]');
   await gold.scrollIntoViewIfNeeded();
@@ -1749,7 +1745,7 @@ test('생물 그림이 로드되지 않아도 발견 이름과 상세 정보가 
 });
 
 const aquariumRoomWidth=46*32;
-async function openRoomGame(page,{x=1330,y=544,money=1000,rooms,placed=[],extra={}}={}){
+async function openRoomGame(page,{x=1330,y=432,money=1000,rooms,placed=[],extra={}}={}){
   await page.addInitScript(({key,x,y,money,rooms,placed,extra})=>{
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
       version:31,scene:'aquarium',player:{x,y,dir:'right'},money,absoluteMinutes:540,
@@ -1807,7 +1803,7 @@ test('실제 방 구매와 2×2 통로 왕복, 카메라 클릭 및 새로고침
   await expect(plan.locator('.room-link')).toHaveCount(8);
   await page.screenshot({path:testInfo.outputPath('room-plan.png')});
   await page.keyboard.press('Escape');
-  await walkRoomAxis(page,'KeyD','x',2358,1);
+  await walkRoomAxis(page,'KeyD','x',2205,1);
   await walkRoomAxis(page,'KeyW','y',-100,-1);
   await expect(page.locator('#locationText')).toContainText('방 (1, -1)');
   await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.camera().y)).toBeLessThan(-300);
@@ -1817,7 +1813,7 @@ test('실제 방 구매와 2×2 통로 왕복, 카메라 클릭 및 새로고침
   expect((await readSave(page)).money).toBe(250);
   expect((await readSave(page)).placed).toEqual(placed);
   expect((await readSave(page)).aquarium.displayed).toEqual({minnow:2});
-  await walkRoomAxis(page,'KeyS','y',540,1);
+  await walkRoomAxis(page,'KeyS','y',425,1);
   await walkRoomAxis(page,'KeyA','x',605,-1);
   const tank=page.locator('[data-tank-fish="carp"]');
   await clickWorld(page,535,525);
@@ -1826,7 +1822,7 @@ test('실제 방 구매와 2×2 통로 왕복, 카메라 클릭 및 새로고침
 
 test('760×480 확장 UI와 골드·가구·저장 실패 구매 차단',async({page},testInfo)=>{
   await page.setViewportSize({width:760,height:480});
-  await openRoomGame(page,{money:250,placed:[{uid:'at-door',type:'plant',tx:42,ty:17,rot:0,fish:{}}]});
+  await openRoomGame(page,{money:250,placed:[{uid:'at-door',type:'plant',tx:43,ty:13,rot:0,fish:{}}]});
   const plan=await openRoomPlan(page);
   const east=plan.getByRole('button',{name:'1, 0 구매 위치',exact:true});
   await east.focus();
@@ -1853,7 +1849,7 @@ test('760×480 확장 UI와 골드·가구·저장 실패 구매 차단',async({
   expect((await readSave(page)).aquarium.rooms).toHaveLength(2);
   expect((await readSave(page)).placed[0].uid).toBe('at-door');
   await page.keyboard.press('Escape');
-  expect(await page.evaluate(()=>window.FishingAquariumDebug.canStand(1472,544))).toBe(false);
+  expect(await page.evaluate(()=>window.FishingAquariumDebug.canStand(1472,432))).toBe(false);
 });
 
 test('512개 확장 방에서도 가시 방만 그리며 음수 위치는 저장된다',async({page})=>{
@@ -2871,4 +2867,126 @@ test('8.4 일반 모바일 플레이에서 관광객을 터치해 대화한다',
     await expect(page.locator('#developerTools')).toBeHidden();
     await page.screenshot({path:info.outputPath('mobile-dialogue.png')});
   }finally{await ctx.close();}
+});
+
+test('8.4.1 보유한 방의 중앙 통로와 기존 전시 생물을 함께 복구한다',async({page},info)=>{
+  await seedFurniturePlay(page,{scene:'aquarium',player:{x:660,y:256,dir:'right'},
+    aquarium:{layoutSize:[24,16],rooms:[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:-1},{x:0,y:1}],displayed:{carp:2}},
+    placed:[{uid:'old-center-tank',type:'smallTank',tx:21,ty:8,fish:{shrimp:2}}]});
+  const geometry=await page.evaluate(()=>{
+    const stand=window.FishingAquariumDebug.canStand;
+    return {east:stand(768,256),west:stand(0,256),north:stand(384,0),south:stand(384,512),
+      behindTank:stand(384,80),oldEast:stand(768,416)};
+  });
+  expect(geometry).toEqual({east:true,west:true,north:true,south:true,behindTank:true,oldEast:false});
+  await page.screenshot({path:info.outputPath('centered-east-corridor.png')});
+  await walkRoomAxis(page,'KeyD','x',800,1);
+  await expect(page.locator('#locationText')).toContainText('방 (1, 0)');
+  await page.locator('[data-panel="aquarium"]').click();
+  await page.locator('#modalClose').click();
+  const saved=await furnitureSave(page);
+  expect(saved.placed.find(item=>item.uid==='old-center-tank')).toMatchObject({type:'smallTank',fish:{shrimp:2}});
+  expect(saved.placed[0].tx).not.toBe(21);
+  expect(saved.aquarium.displayed).toEqual({carp:2});
+});
+
+for(const [name,x,y,doorY] of [
+  ['원목 가구점',592,236,207],['마르코 상점',553,438,380],['로한 집',280,374,313]
+]){
+  test(`8.4.1 ${name} 직접 입장과 키보드 자동 퇴장`,async({page},info)=>{
+    await seedFurniturePlay(page,{scene:'village',player:{x,y,dir:'up'}});
+    await expect(page.locator('#locationText')).toContainText('리뉴얼');
+    await page.waitForTimeout(450);
+    await expect(page.locator('#locationText')).toContainText('리뉴얼');
+    await clickWorld(page,x,doorY);
+    const scene=name==='마르코 상점'?'shop':'home';
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe(scene);
+    await page.waitForTimeout(450);
+    await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe(scene);
+    await page.screenshot({path:info.outputPath('inside-before-exit.png')});
+    await page.keyboard.down('KeyS');
+    try{
+      await expect.poll(()=>page.evaluate(()=>window.FishingAquariumDebug.viewport().scene)).toBe('village');
+    }finally{await page.keyboard.up('KeyS');}
+    await page.waitForTimeout(300);
+    await page.screenshot({path:info.outputPath('outside-after-exit.png')});
+    expect(await page.evaluate(()=>{
+      const d=window.FishingAquariumDebug,p=d.player();return d.canStand(p.x,p.y);
+    })).toBe(true);
+  });
+}
+
+test('8.4.1 모바일 터치 아쿠아리움 자동 퇴장 및 전체 도감',async({browser},info)=>{
+  const context=await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:760,height:480}});
+  try{
+    const page=await context.newPage();
+    await seedFurniturePlay(page,{scene:'aquarium',player:{x:144,y:416,dir:'down'}});
+    await expect(page.locator('#locationText')).toContainText('아쿠아리움');
+    const down=await page.getByRole('button',{name:'아래로 이동'}).boundingBox();
+    const pointer=await context.newCDPSession(page);
+    await pointer.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:down.x+down.width/2,y:down.y+down.height/2}]});
+    try{await expect(page.locator('#locationText')).toContainText('리뉴얼');}
+    finally{await pointer.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+    await page.locator('[data-panel="codex"]').tap();
+    const cards=page.locator('[data-codex-number]');
+    await expect(cards).toHaveCount(14);
+    const fits=await cards.evaluateAll(tiles=>tiles.every(tile=>{
+      const box=tile.getBoundingClientRect();
+      return box.top>=0&&box.bottom<=innerHeight&&box.width>=44&&box.height>=44;
+    }));
+    expect(fits).toBe(true);
+    await page.screenshot({path:info.outputPath('mobile-codex.png')});
+  }finally{await context.close();}
+});
+
+test('8.4.1 마을의 작은 꽃과 풀은 캐릭터보다 먼저 그리며 밤에 광원을 합성한다',async({page},info)=>{
+  await page.addInitScript(()=>{
+    window.worldDraws=[];
+    const ctx=CanvasRenderingContext2D.prototype;
+    const clear=ctx.clearRect,draw=ctx.drawImage;
+    ctx.clearRect=function(...args){
+      if(this.canvas.id==='worldCanvas')window.worldDraws=[];
+      return clear.apply(this,args);
+    };
+    ctx.drawImage=function(image,...args){
+      if(this.canvas.id==='worldCanvas'){
+        const id=image.src?.match(/\/(renewed-flower|renewed-grass-tuft|renewed-lamp|player)\.png/)?.[1];
+        if(id)window.worldDraws.push(id);
+        if(image instanceof HTMLCanvasElement&&image.width===64&&image.height===64)
+          window.worldDraws.push(this.globalCompositeOperation);
+      }
+      return draw.call(this,image,...args);
+    };
+  });
+  const panel=await openWorkbench(page);
+  const frames=()=>page.evaluate(()=>window.worldDraws);
+  await expect.poll(frames).toEqual(expect.arrayContaining(['renewed-flower','renewed-grass-tuft','renewed-lamp','player']));
+  const day=await frames();
+  expect(day).not.toContain('screen');
+  for(const kind of ['renewed-flower','renewed-grass-tuft'])expect(day.lastIndexOf(kind)).toBeLessThan(day.indexOf('player'));
+  await page.screenshot({path:info.outputPath('village-day.png')});
+  await devTab(panel,'환경 설정');await devTab(panel,'시간');
+  await panel.locator('#devTime').fill('21:00');
+  await panel.getByRole('button',{name:'시간 적용'}).click();
+  await expect.poll(frames).toContain('screen');
+  const night=await frames();
+  expect(night.indexOf('screen')).toBeGreaterThan(night.indexOf('player'));
+  await page.screenshot({path:info.outputPath('village-night.png')});
+});
+
+test('8.4.1 버스 시각 크기와 충돌이 함께 확대되고 기존 정류장 안내를 연다',async({page},info)=>{
+  await seedFurniturePlay(page,{scene:'village',player:{x:316,y:218,dir:'up'}});
+  const bus=await page.evaluate(async()=>{
+    const map=await window.FishingAquariumMap.fetchRenewedVillage();
+    return map.scenes.village.objects.find(o=>o.asset==='bus');
+  });
+  expect(bus).toMatchObject({w:133,h:75,collision:{w:121,h:39}});
+  const points=await page.evaluate(({x,y,w,h})=>{
+    const canStand=window.FishingAquariumDebug.canStand;
+    return [canStand(x+w/2,y+h-13),canStand(x+w/2,y+h+23)];
+  },bus);
+  expect(points).toEqual([false,true]);
+  await clickWorld(page,bus.x+bus.w/2,bus.y+bus.h/2);
+  await expect(page.locator('#toast')).toContainText('현재 운행하는 노선이 없습니다');
+  await page.screenshot({path:info.outputPath('bus.png')});
 });
