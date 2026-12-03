@@ -39,12 +39,12 @@ test('연결된 2×2의 네 통로와 미구매 방향 벽이 동일한 좌표�
   const list=geometry.normalize([{x:1,y:-1},{x:0,y:-1},{x:1,y:0}]);
   const view=geometry.view(list);
   assert.equal(list.reduce((sum,room)=>sum+view.doors(room).length,0),8);
-  for(const [x,y] of [[w,544],[w,544-h],[896,0],[w+896,0]]){
+  for(const [x,y] of [[w,h/2],[w,-h/2],[w/2,0],[w+w/2,0]]){
     assert.equal(view.permits(x,y,11),true);
   }
-  assert.equal(view.permits(w,500,11),false);
-  assert.equal(view.permits(0,544,11),false);
-  assert.equal(view.permits(w+896,-h,11),false);
+  assert.equal(view.permits(w,544,11),false);
+  assert.equal(view.permits(0,h/2,11),false);
+  assert.equal(view.permits(w+w/2,-h,11),false);
 });
 
 test('중복·비연결 저장을 복구하고 넓은 방 배열에서 가시 좌표만 반환한다',()=>{
